@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>Scribble GP: draw a line, race on it</title>
+<meta name="description" content="Draw one line on paper. It folds up into a 3D race track. Send the link and your friends race your ghost.">
+<meta name="theme-color" content="#f3efe2">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="view" aria-label="Sheet of paper. Draw a closed line to make a race track."></canvas>
+
+<header class="top">
+  <h1>Scribble GP</h1>
+  <button type="button" id="sound" aria-pressed="false">Sound off</button>
+</header>
+
+<section id="intro" class="intro">
+  <p id="intro-text" role="status">Draw a loop in one stroke.</p>
+</section>
+
+<section id="hud" class="hud" hidden>
+  <p id="clock" class="hud__clock">0:00.00</p>
+  <p id="gap" class="hud__gap"></p>
+</section>
+<p id="count" class="count" aria-live="assertive"></p>
+<p id="keys" class="keys" hidden></p>
+
+<section id="panel" class="panel" hidden aria-labelledby="panel-title">
+  <h2 id="panel-title"></h2>
+  <p id="panel-time" class="panel__time"></p>
+  <p id="panel-note"></p>
+  <div class="panel__buttons">
+    <button type="button" id="race" class="is-main">Race</button>
+    <button type="button" id="share">Copy link</button>
+    <button type="button" id="post">Post on X</button>
+    <button type="button" id="redraw">Draw a new track</button>
+  </div>
+</section>
+
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
