@@ -1,0 +1,5 @@
+config.php
+*.zip
+.DS_Store
+.env*
+error_log

@@ -25,6 +25,7 @@ let rival = null;
 let lap = { ticks: 0, samples: [] };
 let spare = 0;
 let lastCount = '';
+let saving = null;
 
 /**
  * Formats milliseconds as a lap time.
@@ -77,7 +78,8 @@ function startDrawing(text = 'Draw a loop in one stroke.') {
   world.clearStroke();
   stroke = control = track = best = rival = null;
   $('intro-text').textContent = text;
-  if (location.hash) history.replaceState(null, '', location.pathname + location.search);
+  saving = null;
+  history.replaceState(null, '', home());
   setMode('draw');
 }
 
@@ -150,9 +152,36 @@ function finishLap() {
   $('panel-note').textContent = before ? `${diff.toFixed(2)} s ${won ? 'faster than' : 'behind'} the ghost.` : 'Race again and your best lap drives along as a ghost.';
   $('race').textContent = 'Race again';
   $('share').hidden = $('post').hidden = false;
-  history.replaceState(null, '', '#' + encode(control, opponent()));
+  shorten(opponent().text ?? encode(control, opponent()));
   sound.beep(won || !before ? 880 : 330, 0.4);
   setMode('done');
+}
+
+/**
+ * Returns the address of the game without a track.
+ *
+ * @author Mertcan Ekren <mertcanekren@gmail.com>
+ * @returns {string} Path that ends with a slash.
+ */
+function home() {
+  return new URL('.', location.href).pathname;
+}
+
+/**
+ * Puts the track in the address bar and swaps it for a short link once the server has saved it.
+ * Without the server the long link stays, and that one works everywhere.
+ *
+ * @author Mertcan Ekren <mertcanekren@gmail.com>
+ * @param {string} text Text made by encode.
+ */
+function shorten(text) {
+  if (saving?.text === text) return;
+  history.replaceState(null, '', home() + '#' + text);
+  const job = saving = { text };
+  job.done = fetch(home() + 'save.php', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ track: text }), signal: AbortSignal.timeout?.(4000) })
+    .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`save.php answered ${r.status}`))))
+    .then(({ code }) => { if (saving === job && /^[A-Za-z0-9]{6}$/.test(code)) history.replaceState(null, '', home() + code); })
+    .catch((error) => { console.warn('Short link not available:', error.message); if (saving === job) saving = null; });
 }
 
 /**
@@ -305,7 +334,7 @@ function bind() {
   addEventListener('keyup', (e) => held.delete(e.code));
   addEventListener('blur', () => { held.clear(); touches.clear(); });
   addEventListener('resize', () => world.resize());
-  addEventListener('hashchange', () => { if (!openLink()) startDrawing('That link is broken. Draw your own track instead.'); });
+  addEventListener('hashchange', () => { if (!openLink(location.hash.slice(1))) startDrawing('That link is broken. Draw your own track instead.'); });
 
   for (const type of ['pointerup', 'keydown']) addEventListener(type, () => sound.unlock(), true);
   $('race').addEventListener('click', startRace);
@@ -318,6 +347,7 @@ function bind() {
   });
   $('share').addEventListener('click', async (e) => {
     const button = e.currentTarget;
+    await saving?.done;
     try { await navigator.clipboard.writeText(location.href); confirmOn(button, 'Copied'); } catch { confirmOn(button, 'Copy blocked'); }
   });
   $('post').addEventListener('click', () => {
@@ -327,16 +357,20 @@ function bind() {
 }
 
 /**
- * Opens the challenge in the address, if there is one.
+ * Opens a challenge.
  *
  * @author Mertcan Ekren <mertcanekren@gmail.com>
+ * @param {string} text Track text from the address or from the server.
  * @returns {boolean} False when the link is broken.
  */
-function openLink() {
-  const data = decode(location.hash.slice(1));
+function openLink(text) {
+  const data = decode(text);
   if (!data || !openTrack(data.control)) return false;
   best = null;
+  saving = null;
   rival = data.ghost;
+  // Losing to this ghost shares the same link again. The older long links cannot be saved, so those are packed anew.
+  if (rival && text[0] === 'C') rival.text = text;
   world.setRise(1);
   $('panel-title').textContent = rival ? 'Somebody drew this track and left a ghost on it' : 'Somebody drew this track';
   $('panel-time').textContent = rival ? clock(rival.ms) : '';
@@ -350,7 +384,8 @@ function openLink() {
 try {
   world = new World(canvas);
   bind();
-  if (location.hash.length > 1 && !openLink()) startDrawing('That link is broken. Draw your own track instead.');
+  const shared = location.hash.slice(1) || document.querySelector('meta[name="scribble-track"]')?.content;
+  if (shared && !openLink(shared)) startDrawing('That link is broken. Draw your own track instead.');
   let last = performance.now();
   world.renderer.setAnimationLoop((now) => {
     frame(Math.min(0.05, Math.max(0, now - last) / 1000));
