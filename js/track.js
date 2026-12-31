@@ -5,6 +5,10 @@ const CONTROL = 72;
 const STEP = 1.5;
 const MIN_RADIUS = 12.5;
 const BRIDGE = 7;
+const COARSE = 511;
+const FINE = 4095;
+const SIDE = 24;
+const DIGITS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
 
 const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 
@@ -41,7 +45,26 @@ function resample(pts, count) {
 }
 
 /**
- * Turns a hand-drawn stroke into the control points stored in a link.
+ * Draws a smooth closed curve through control points.
+ *
+ * @author Mertcan Ekren <mertcanekren@gmail.com>
+ * @param {Array<[number, number]>} control Control points.
+ * @returns {Array<[number, number]>} About 576 points, whatever the number of control points.
+ */
+function spline(control) {
+  const m = control.length, parts = Math.ceil((CONTROL * 8) / m), pts = [];
+  for (let i = 0; i < m; i++) {
+    const [a, b, c, d] = [-1, 0, 1, 2].map((o) => control[(i + o + m) % m]);
+    for (let s = 0; s < parts; s++) {
+      const t = s / parts, q = (x) => 0.5 * (2 * b[x] + (c[x] - a[x]) * t + (2 * a[x] - 5 * b[x] + 4 * c[x] - d[x]) * t * t + (3 * b[x] - a[x] - 3 * c[x] + d[x]) * t ** 3);
+      pts.push([q(0), q(1)]);
+    }
+  }
+  return pts;
+}
+
+/**
+ * Turns a hand-drawn stroke into the control points stored in a link: as few as the shape allows, so the link stays short.
  *
  * @author Mertcan Ekren <mertcanekren@gmail.com>
  * @param {Array<[number, number]>} stroke Drawn points; the ends are joined.
@@ -55,7 +78,12 @@ export function controlPoints(stroke) {
       return [p[0] * 0.5 + (a[0] + b[0]) * 0.25, p[1] * 0.5 + (a[1] + b[1]) * 0.25];
     });
   }
-  return pts;
+  const smooth = spline(pts);
+  for (let count = 12; count < CONTROL; count += 2) {
+    const few = resample(smooth, count).map((p) => p.map((v) => real(quant(v, COARSE), COARSE))), line = spline(few);
+    if (smooth.every((p) => line.some((q) => dist(p, q) < 2.5))) return few;
+  }
+  return pts.map((p) => p.map((v) => real(quant(v, COARSE), COARSE)));
 }
 
 /**
@@ -99,15 +127,7 @@ function crossings(p) {
  * @returns {{n: number, step: number, length: number, p: Array, t: Array, h: Array<number>, k: Array<number>, bridges: number}} Points, tangents, heights and curvature.
  */
 export function buildTrack(control) {
-  const m = control.length;
-  let pts = [];
-  for (let i = 0; i < m; i++) {
-    const [a, b, c, d] = [-1, 0, 1, 2].map((o) => control[(i + o + m) % m]);
-    for (let s = 0; s < 8; s++) {
-      const t = s / 8, q = (x) => 0.5 * (2 * b[x] + (c[x] - a[x]) * t + (2 * a[x] - 5 * b[x] + 4 * c[x] - d[x]) * t * t + (3 * b[x] - a[x] - 3 * c[x] + d[x]) * t ** 3);
-      pts.push([q(0), q(1)]);
-    }
-  }
+  let pts = spline(control);
   const fit = () => { pts = resample(pts, Math.max(60, Math.round(loopLength(pts) / STEP))); };
   fit();
   for (let round = 0; round < 260; round++) {
@@ -181,6 +201,17 @@ export function placeOn(track, s, lat) {
 }
 
 /**
+ * Number of ghost positions in a link, one about every half second.
+ *
+ * @author Mertcan Ekren <mertcanekren@gmail.com>
+ * @param {number} ms Lap time.
+ * @returns {number} Count.
+ */
+function ghostCount(ms) {
+  return clamp(Math.ceil(ms / 500), 4, 120) + 1;
+}
+
+/**
  * Packs a track and an optional ghost lap into text for the address bar.
  *
  * @author Mertcan Ekren <mertcanekren@gmail.com>
@@ -189,21 +220,38 @@ export function placeOn(track, s, lat) {
  * @returns {string} URL-safe text.
  */
 export function encode(control, ghost) {
-  const bytes = [1, control.length];
-  for (const [x, z] of control) {
-    const a = quant(x), b = quant(z);
-    bytes.push(a >> 4, ((a & 15) << 4) | (b >> 8), b & 255);
-  }
+  let text = '', held = 0, size = 0;
+  const put = (value, bits) => {
+    for (let b = bits - 1; b >= 0; b--) {
+      held = (held << 1) | ((value >> b) & 1);
+      if (++size === 6) { text += DIGITS[held]; held = size = 0; }
+    }
+  };
+  // Tracks from older links sit on a finer grid. Rounding them would change the track under the ghost.
+  const fine = control.flat().some((v) => Math.abs(real(quant(v, COARSE), COARSE) - v) > 1e-6);
+  put(2, 6);
+  put(control.length, 7);
+  put(Number(fine), 1);
+  put(Number(Boolean(ghost)), 1);
+  for (const v of control.flat()) put(quant(v, fine ? FINE : COARSE), fine ? 12 : 9);
   if (ghost) {
-    const count = Math.min(220, ghost.samples.length);
-    bytes.push((ghost.ms >> 16) & 255, (ghost.ms >> 8) & 255, ghost.ms & 255, count);
+    const count = ghostCount(ghost.ms), keys = [];
     for (let i = 0; i < count; i++) {
       const f = (i / (count - 1)) * (ghost.samples.length - 1), a = ghost.samples[Math.floor(f)], b = ghost.samples[Math.ceil(f)], u = f % 1;
-      const s = Math.round(clamp((a[0] + (b[0] - a[0]) * u + 0.05) / 1.1, 0, 1) * 65535);
-      bytes.push(s >> 8, s & 255, Math.round(clamp((a[1] + (b[1] - a[1]) * u) / 24, -1, 1) * 127) + 128);
+      keys.push([a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u]);
     }
+    const most = clamp(Math.ceil(Math.max(...keys.slice(1).map((k, i) => k[0] - keys[i][0])) * 4095 - 1e-6), 1, 4095), unit = most / 4095 / 127;
+    put(ghost.ms, 20);
+    put(most, 12);
+    let at = 0;
+    keys.forEach(([s, lat], i) => {
+      // Steps are measured from the rounded position, so the error never adds up.
+      if (i) { const step = clamp(Math.round((s - at) / unit), 0, 127); at += step * unit; put(step, 7); }
+      put(Math.round(clamp(lat / SIDE, -1, 1) * 31) + 31, 6);
+    });
   }
-  return btoa(String.fromCharCode(...bytes)).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
+  if (size) put(0, 6 - size);
+  return text;
 }
 
 /**
@@ -220,14 +268,27 @@ export function clamp(v, a, b) {
 }
 
 /**
- * Stores a coordinate in 12 bits.
+ * Rounds a coordinate to a whole step on a grid.
  *
  * @author Mertcan Ekren <mertcanekren@gmail.com>
  * @param {number} v Coordinate.
- * @returns {number} Integer from 0 to 4095.
+ * @param {number} top Highest step.
+ * @returns {number} Integer from 0 to top.
  */
-function quant(v) {
-  return Math.round(((clamp(v, -LIMIT, LIMIT) + LIMIT) / (2 * LIMIT)) * 4095);
+function quant(v, top) {
+  return Math.round(((clamp(v, -LIMIT, LIMIT) + LIMIT) / (2 * LIMIT)) * top);
+}
+
+/**
+ * Turns a grid step back into a coordinate.
+ *
+ * @author Mertcan Ekren <mertcanekren@gmail.com>
+ * @param {number} q Integer from 0 to top.
+ * @param {number} top Highest step.
+ * @returns {number} Coordinate.
+ */
+function real(q, top) {
+  return (q / top) * 2 * LIMIT - LIMIT;
 }
 
 /**
@@ -238,14 +299,69 @@ function quant(v) {
  * @returns {{control: Array<[number, number]>, ghost: object|null}|null} Content, or null when the link is broken.
  */
 export function decode(text) {
+  if (!/^[\w-]{30,1600}$/.test(text)) return null;
+  if (text[0] !== DIGITS[2]) return decodeOld(text);
+  let at = 0;
+  // Reading past the end gives zeros; the length check below rejects such links.
+  const take = (bits) => {
+    let value = 0;
+    for (; bits; bits--, at++) value = value * 2 + ((DIGITS.indexOf(text[Math.floor(at / 6)] ?? 'A') >> (5 - (at % 6))) & 1);
+    return value;
+  };
+  take(6);
+  const count = take(7), fine = take(1), haunted = take(1), control = [];
+  if (count < 12 || count > CONTROL) return null;
+  const next = () => (fine ? real(take(12), FINE) : real(take(9), COARSE));
+  for (let i = 0; i < count; i++) control.push([next(), next()]);
+  if (loopLength(control) < 100) return null;
+  let ghost = null;
+  if (haunted) {
+    const ms = take(20), unit = take(12) / 4095 / 127, keys = [];
+    if (ms < 2000 || ms > 600000 || !unit) return null;
+    for (let i = 0, s = 0; i < ghostCount(ms); i++) {
+      if (i) s += take(7) * unit;
+      keys.push([s, ((take(6) - 31) / 31) * SIDE]);
+    }
+    ghost = { ms, samples: soften(keys) };
+  }
+  return text.length === Math.ceil(at / 6) ? { control, ghost } : null;
+}
+
+/**
+ * Fills the half seconds between ghost positions with a smooth line.
+ *
+ * @author Mertcan Ekren <mertcanekren@gmail.com>
+ * @param {Array<[number, number]>} keys Ghost positions from a link.
+ * @returns {Array<[number, number]>} Eight times as many samples, evenly spaced in time.
+ */
+function soften(keys) {
+  const out = [];
+  for (let i = 0; i < keys.length - 1; i++) {
+    const b = keys[i], c = keys[i + 1], a = keys[i - 1] ?? b, d = keys[i + 2] ?? c;
+    for (let k = 0; k < 8; k++) {
+      const t = k / 8;
+      out.push([0, 1].map((x) => 0.5 * (2 * b[x] + (c[x] - a[x]) * t + (2 * a[x] - 5 * b[x] + 4 * c[x] - d[x]) * t * t + (3 * b[x] - a[x] - 3 * c[x] + d[x]) * t ** 3)));
+    }
+  }
+  return [...out, keys.at(-1)];
+}
+
+/**
+ * Reads the longer links made before the short format, so shared challenges keep working.
+ *
+ * @author Mertcan Ekren <mertcanekren@gmail.com>
+ * @param {string} text Text from the address bar.
+ * @returns {{control: Array<[number, number]>, ghost: object|null}|null} Content, or null when the link is broken.
+ */
+function decodeOld(text) {
   if (!/^[\w-]{100,1600}$/.test(text)) return null;
   let raw;
   try { raw = Uint8Array.from(atob(text.replaceAll('-', '+').replaceAll('_', '/')), (c) => c.charCodeAt(0)); } catch { return null; }
   if (raw[0] !== 1 || raw[1] !== CONTROL) return null;
   const end = 2 + CONTROL * 3;
   if (raw.length < end) return null;
-  const control = [], real = (q) => (q / 4095) * 2 * LIMIT - LIMIT;
-  for (let i = 2; i < end; i += 3) control.push([real((raw[i] << 4) | (raw[i + 1] >> 4)), real(((raw[i + 1] & 15) << 8) | raw[i + 2])]);
+  const control = [];
+  for (let i = 2; i < end; i += 3) control.push([real((raw[i] << 4) | (raw[i + 1] >> 4), FINE), real(((raw[i + 1] & 15) << 8) | raw[i + 2], FINE)]);
   if (loopLength(control) < 100) return null;
   let ghost = null;
   if (raw.length > end + 4) {

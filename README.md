@@ -16,6 +16,8 @@ There is no build step. Serve the folder with any web server:
 
 `npm test` lets a robot drive eight awkward drawings and checks that each one can be finished.
 
+After changing a script or the stylesheet, run `npm run stamp`. It updates the file versions in `index.html`, so browsers do not keep an old copy. `npm test` fails if you forget.
+
 There are no model or image files. The car, the paper, the trees and the desk are built and painted in code when the page opens.
 
 MIT licensed. Uses [three.js](https://threejs.org) (MIT), included in `vendor/`.

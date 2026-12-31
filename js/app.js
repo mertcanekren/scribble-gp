@@ -307,6 +307,7 @@ function bind() {
   addEventListener('resize', () => world.resize());
   addEventListener('hashchange', () => { if (!openLink()) startDrawing('That link is broken. Draw your own track instead.'); });
 
+  for (const type of ['pointerup', 'keydown']) addEventListener(type, () => sound.unlock(), true);
   $('race').addEventListener('click', startRace);
   $('redraw').addEventListener('click', () => startDrawing());
   $('sound').addEventListener('click', (e) => {

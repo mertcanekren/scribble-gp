@@ -1,19 +1,18 @@
-/** Small synthesised engine and beeps. Silent until the visitor switches it on. */
+/** Small synthesised engine and beeps. On from the start, but browsers keep it silent until the first click or key. */
 export class Sound {
   /** @author Mertcan Ekren <mertcanekren@gmail.com> */
   constructor() {
-    this.on = false;
+    this.on = true;
   }
 
   /**
-   * Switches the sound. Must be called from a click, or browsers block it.
+   * Starts the audio if the sound is on. Must be called from a click or key press, or browsers block it.
    *
    * @author Mertcan Ekren <mertcanekren@gmail.com>
-   * @returns {boolean} New state.
    */
-  toggle() {
-    this.on = !this.on;
-    if (this.on && !this.ctx) {
+  unlock() {
+    if (!this.on) return;
+    if (!this.ctx) {
       this.ctx = new AudioContext();
       this.osc = this.ctx.createOscillator();
       this.osc.type = 'sawtooth';
@@ -24,7 +23,18 @@ export class Sound {
       this.osc.connect(this.filter).connect(this.gain).connect(this.ctx.destination);
       this.osc.start();
     }
-    if (this.on) this.ctx.resume(); else this.ctx?.suspend();
+    this.ctx.resume();
+  }
+
+  /**
+   * Switches the sound. Must be called from a click, or browsers block it.
+   *
+   * @author Mertcan Ekren <mertcanekren@gmail.com>
+   * @returns {boolean} New state.
+   */
+  toggle() {
+    this.on = !this.on;
+    if (this.on) this.unlock(); else this.ctx?.suspend();
     return this.on;
   }
 
@@ -36,7 +46,7 @@ export class Sound {
    * @param {boolean} running Whether the engine is audible.
    */
   engine(speed, running) {
-    if (!this.on) return;
+    if (!this.on || !this.ctx) return;
     const gear = (speed % 13) / 13, now = this.ctx.currentTime;
     this.osc.frequency.setTargetAtTime(48 + speed * 1.5 + gear * 38, now, 0.04);
     this.filter.frequency.setTargetAtTime(260 + speed * 22, now, 0.05);
@@ -51,7 +61,7 @@ export class Sound {
    * @param {number} length Seconds.
    */
   beep(pitch, length = 0.14) {
-    if (!this.on) return;
+    if (!this.on || !this.ctx) return;
     const o = this.ctx.createOscillator(), g = this.ctx.createGain(), now = this.ctx.currentTime;
     o.type = 'square';
     o.frequency.value = pitch;

@@ -36,7 +36,21 @@ for (const [name, stroke] of Object.entries(drawings)) {
   const back = decode(packed);
   assert.equal(back.ghost.ms, Math.round(time * 1000));
   assert.deepEqual(back.control, decode(code).control);
-  console.log(name.padEnd(9), `${Math.round(track.length)}u`, `${time.toFixed(2)}s`, `off ${offTime.toFixed(1)}s`, `bridges ${track.bridges}`, `maxH ${Math.max(...track.h).toFixed(1)}`, `minR ${(1 / Math.max(...track.k)).toFixed(1)}`, `link ${packed.length}`);
+  let passed = back;
+  for (let i = 0; i < 20; i++) passed = decode(encode(passed.control, passed.ghost));
+  assert.deepEqual(passed.control, back.control);
+  const moved = Math.max(...passed.ghost.samples.map((p, i) => Math.abs(p[0] - back.ghost.samples[i][0]) * track.length));
+  assert.ok(moved < 1.5, `${name}: passing a link on moves the ghost by ${moved.toFixed(2)}`);
+  assert.ok(packed.length < 500, `${name}: link is ${packed.length} long`);
+  let drift = 0, sway = 0;
+  for (let i = 0; i < samples.length; i++) {
+    const f = (i / (samples.length - 1)) * (back.ghost.samples.length - 1), a = back.ghost.samples[Math.floor(f)], b = back.ghost.samples[Math.ceil(f)], u = f % 1;
+    drift = Math.max(drift, Math.abs(a[0] + (b[0] - a[0]) * u - samples[i][0]) * track.length);
+    sway = Math.max(sway, Math.abs(a[1] + (b[1] - a[1]) * u - samples[i][1]));
+  }
+  // The game refuses tracks with more than 24 bridges, so nobody races a ghost there.
+  if (track.bridges <= 24) assert.ok(drift < 3 && sway < 2, `${name}: ghost is off by ${drift.toFixed(2)} along, ${sway.toFixed(2)} aside`);
+  console.log(name.padEnd(9), `${Math.round(track.length)}u`, `${time.toFixed(2)}s`, `off ${offTime.toFixed(1)}s`, `bridges ${track.bridges}`, `maxH ${Math.max(...track.h).toFixed(1)}`, `minR ${(1 / Math.max(...track.k)).toFixed(1)}`, `link ${packed.length}`, `ghost ±${drift.toFixed(2)}/${sway.toFixed(2)}`);
 }
 for (const bad of ['', 'x'.repeat(300), '../../etc', 'AUg' + 'A'.repeat(200), '<script>'.repeat(30)]) assert.equal(decode(bad), null);
 assert.ok(ROAD_HALF > 0);
