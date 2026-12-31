@@ -22,7 +22,7 @@ entry() { printf 'upload-file = "%s"\nurl = "ftp://%s/%s/%s"\n' "$1" "$FTP_HOST"
       "$(php_text "$DB_NAME")" "$(php_text "$DB_USER")" "$(php_text "$db_pass")" "$(php_text "$BASE_URL")" > "$tmp/config.php"
     entry "$tmp/config.php" config.php
   fi
-  for f in server/*.php js/*.js vendor/* style.css LICENSE save.php preview.php index.html index.php; do entry "$f" "$f"; done
+  for f in server/*.php js/*.js vendor/* style.css LICENSE save.php preview.php tracks.php lap.php index.html index.php; do entry "$f" "$f"; done
 } | curl --config -
 
 echo "Uploaded. The game answers: $(curl -s -o /dev/null -w '%{http_code}' "$BASE_URL")"

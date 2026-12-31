@@ -118,3 +118,139 @@ function lapTime(int $ms): string
     $c = intdiv($ms, 10);
     return sprintf('%d:%02d.%02d', intdiv($c, 6000), intdiv($c, 100) % 60, $c % 100);
 }
+
+/**
+ * Sends a JSON response and stops.
+ *
+ * @author Mertcan Ekren <mertcanekren@gmail.com>
+ * @param int $status HTTP status code.
+ * @param array<string, mixed> $body Response payload.
+ */
+function jsonAnswer(int $status, array $body): void
+{
+    http_response_code($status);
+    header('Content-Type: application/json; charset=utf-8');
+    header('Cache-Control: no-store');
+    echo json_encode($body);
+    exit;
+}
+
+/**
+ * Rejects cross-origin or non-JSON write requests.
+ *
+ * @author Mertcan Ekren <mertcanekren@gmail.com>
+ */
+function requireSameOriginJson(): void
+{
+    $origin = parse_url($_SERVER['HTTP_ORIGIN'] ?? '');
+    $from = ($origin['host'] ?? '') . (isset($origin['port']) ? ':' . $origin['port'] : '');
+    if ($from === '' || strcasecmp($from, $_SERVER['HTTP_HOST'] ?? '') !== 0 || strpos($_SERVER['CONTENT_TYPE'] ?? '', 'application/json') !== 0) {
+        jsonAnswer(403, ['error' => 'Not allowed']);
+    }
+}
+
+/**
+ * Builds a daily rotating IP hash used only for rate limiting.
+ *
+ * @author Mertcan Ekren <mertcanekren@gmail.com>
+ * @param array<string, string> $config Server settings.
+ * @return string Raw 32-byte HMAC-SHA256 digest.
+ */
+function ipHash(array $config): string
+{
+    return hash_hmac('sha256', gmdate('Y-m-d') . ($_SERVER['REMOTE_ADDR'] ?? ''), $config['db_pass'] . $config['db_name'], true);
+}
+
+/**
+ * Validates and normalizes a player nickname (2-20 characters).
+ *
+ * @author Mertcan Ekren <mertcanekren@gmail.com>
+ * @param mixed $raw Raw input value.
+ * @return string Normalized nickname, or empty string when invalid.
+ */
+function cleanNick($raw): string
+{
+    if (!is_string($raw)) {
+        return '';
+    }
+    $clean = trim((string) preg_replace('/\s+/u', ' ', $raw));
+    $clean = (string) preg_replace('/[^\p{L}\p{N} _.-]/u', '', $clean);
+    $clean = trim($clean);
+    $len = function_exists('mb_strlen') ? mb_strlen($clean, 'UTF-8') : strlen($clean);
+    return ($len >= 2 && $len <= 20) ? $clean : '';
+}
+
+/**
+ * Checks whether two decoded tracks share identical control points.
+ *
+ * @author Mertcan Ekren <mertcanekren@gmail.com>
+ * @param array<int, array{0: float, 1: float}> $a First track control points.
+ * @param array<int, array{0: float, 1: float}> $b Second track control points.
+ * @return bool True when geometries match within floating-point tolerance.
+ */
+function sameControl(array $a, array $b): bool
+{
+    if (count($a) !== count($b)) {
+        return false;
+    }
+    foreach ($a as $i => $pt) {
+        if (abs($pt[0] - $b[$i][0]) > 1e-4 || abs($pt[1] - $b[$i][1]) > 1e-4) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/**
+ * Fetches full metadata for a track by short code.
+ *
+ * @author Mertcan Ekren <mertcanekren@gmail.com>
+ * @param PDO $pdo Database connection.
+ * @param string $code Six-character short code.
+ * @return array<string, mixed>|null Track row or null if missing.
+ */
+function findTrackRow(PDO $pdo, string $code): ?array
+{
+    $stmt = $pdo->prepare(
+        'SELECT code, track, creator_nick, best_ms, best_nick, best_track, laps_count, created_at
+         FROM scribble_tracks
+         WHERE code = :code'
+    );
+    $stmt->execute(['code' => $code]);
+    $row = $stmt->fetch();
+    return $row === false ? null : $row;
+}
+
+/**
+ * Returns the top leaderboard entries for a track.
+ *
+ * @author Mertcan Ekren <mertcanekren@gmail.com>
+ * @param PDO $pdo Database connection.
+ * @param string $code Six-character short code.
+ * @param int $limit Maximum rows to return.
+ * @return array<int, array{rank: int, nick: string, ms: int, updated_at: string}> Ranked laps.
+ */
+function fetchLeaderboard(PDO $pdo, string $code, int $limit = 10): array
+{
+    $stmt = $pdo->prepare(
+        'SELECT nick, lap_ms, updated_at
+         FROM scribble_laps
+         WHERE track_code = :code
+         ORDER BY lap_ms ASC, updated_at ASC
+         LIMIT :limit'
+    );
+    $stmt->bindValue(':code', $code, PDO::PARAM_STR);
+    $stmt->bindValue(':limit', max(1, min(50, $limit)), PDO::PARAM_INT);
+    $stmt->execute();
+    $rows = $stmt->fetchAll();
+    $out = [];
+    foreach ($rows as $i => $row) {
+        $out[] = [
+            'rank' => $i + 1,
+            'nick' => (string) $row['nick'],
+            'ms' => (int) $row['lap_ms'],
+            'updated_at' => (string) $row['updated_at'],
+        ];
+    }
+    return $out;
+}

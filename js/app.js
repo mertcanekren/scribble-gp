@@ -5,6 +5,7 @@ import { World } from './world.js';
 
 const TICK = 1 / 120;
 const SAMPLE_EVERY = 6;
+const NICK_KEY = 'scribble_nick';
 const TOUCH = matchMedia('(pointer: coarse)').matches;
 const $ = (id) => document.getElementById(id);
 const canvas = $('view');
@@ -26,6 +27,59 @@ let lap = { ticks: 0, samples: [] };
 let spare = 0;
 let lastCount = '';
 let saving = null;
+let currentCode = null;
+let holderNick = '';
+let leaderboard = [];
+let lapsCount = 0;
+let playerNick = readStoredNick();
+let pendingLap = null;
+let gallerySort = 'popular';
+
+/**
+ * Validates and normalizes a nickname to match server rules.
+ *
+ * @author Mertcan Ekren <mertcanekren@gmail.com>
+ * @param {string} raw Raw input text.
+ * @returns {string} Clean nickname, or empty string if invalid.
+ */
+function validNick(raw) {
+  const clean = String(raw || '')
+    .replace(/\s+/g, ' ')
+    .replace(/[^\p{L}\p{N} _.-]/gu, '')
+    .trim();
+  return clean.length >= 2 && clean.length <= 20 ? clean : '';
+}
+
+/**
+ * Reads a previously saved nickname from localStorage.
+ *
+ * @author Mertcan Ekren <mertcanekren@gmail.com>
+ * @returns {string} Stored nickname or empty string.
+ */
+function readStoredNick() {
+  try {
+    return validNick(localStorage.getItem(NICK_KEY) || '');
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * Updates the active player nickname and reflects it in the header button.
+ *
+ * @author Mertcan Ekren <mertcanekren@gmail.com>
+ * @param {string} nick Validated nickname.
+ */
+function setNick(nick) {
+  playerNick = validNick(nick);
+  try {
+    if (playerNick) localStorage.setItem(NICK_KEY, playerNick);
+    else localStorage.removeItem(NICK_KEY);
+  } catch {
+    // Ignore storage failures in restricted browsing modes.
+  }
+  $('nick-btn').textContent = playerNick ? `@${playerNick}` : 'Set nick';
+}
 
 /**
  * Formats milliseconds as a lap time.
@@ -68,6 +122,70 @@ function setMode(next) {
 }
 
 /**
+ * Renders the track leaderboard using safe DOM APIs.
+ *
+ * @author Mertcan Ekren <mertcanekren@gmail.com>
+ * @param {Array<{rank: number, nick: string, ms: number}>} rows Ranked lap entries.
+ * @param {number} totalLaps Total completed laps on this track.
+ */
+function renderBoard(rows, totalLaps = lapsCount) {
+  leaderboard = Array.isArray(rows) ? rows : [];
+  lapsCount = Number(totalLaps) || 0;
+  const board = $('board');
+  const list = $('board-list');
+  list.textContent = '';
+  if (!leaderboard.length && !currentCode) {
+    board.hidden = true;
+    return;
+  }
+  board.hidden = false;
+  $('board-laps').textContent = lapsCount === 1 ? '1 lap' : `${lapsCount} laps`;
+  if (!leaderboard.length) {
+    const empty = document.createElement('li');
+    empty.className = 'board__row';
+    const rank = document.createElement('span');
+    rank.className = 'board__rank';
+    rank.textContent = '–';
+    const msg = document.createElement('span');
+    msg.className = 'board__nick';
+    msg.textContent = 'No named times yet';
+    empty.append(rank, msg);
+    list.append(empty);
+    return;
+  }
+  for (const row of leaderboard) {
+    const li = document.createElement('li');
+    const isRecord = row.rank === 1;
+    const isMe = playerNick && row.nick.toLowerCase() === playerNick.toLowerCase();
+    li.className = 'board__row' + (isRecord ? ' is-record' : '') + (isMe ? ' is-me' : '');
+    const rank = document.createElement('span');
+    rank.className = 'board__rank';
+    rank.textContent = `#${row.rank}`;
+    const nick = document.createElement('span');
+    nick.className = 'board__nick';
+    nick.textContent = row.nick;
+    const time = document.createElement('span');
+    time.className = 'board__time';
+    time.textContent = clock(row.ms);
+    li.append(rank, nick, time);
+    list.append(li);
+  }
+}
+
+/**
+ * Shows or hides the inline nickname claim form after finishing a lap without a nickname.
+ *
+ * @author Mertcan Ekren <mertcanekren@gmail.com>
+ * @param {boolean} show Whether to display the form.
+ * @param {string} message Optional inline feedback message.
+ */
+function toggleNickClaim(show, message = '') {
+  $('nick-claim').hidden = !show;
+  $('nick-claim-msg').textContent = message;
+  if (show) $('nick-claim-input').value = playerNick;
+}
+
+/**
  * Goes back to an empty page.
  *
  * @author Mertcan Ekren <mertcanekren@gmail.com>
@@ -77,6 +195,11 @@ function startDrawing(text = 'Draw a loop in one stroke.') {
   world.clearTrack();
   world.clearStroke();
   stroke = control = track = best = rival = null;
+  currentCode = null;
+  holderNick = '';
+  pendingLap = null;
+  renderBoard([], 0);
+  toggleNickClaim(false);
   $('intro-text').textContent = text;
   saving = null;
   history.replaceState(null, '', home());
@@ -130,8 +253,80 @@ function finishStroke() {
   if (pts.length < 8 || loopLength(pts) < 200) return startDrawing('That line is a bit short. Draw a bigger loop.');
   // Encoding first guarantees that friends get exactly the same track from the link.
   if (!openTrack(decode(encode(controlPoints(pts), null)).control)) return startDrawing('That one is impossible to drive. Try a simpler loop.');
+  currentCode = null;
+  holderNick = '';
+  pendingLap = null;
+  renderBoard([], 0);
   world.showCars(true, false);
   setMode('fly');
+}
+
+/**
+ * Submits a completed lap for an existing track code and updates the leaderboard.
+ *
+ * @author Mertcan Ekren <mertcanekren@gmail.com>
+ * @param {string} code Six-character track code.
+ * @param {string} trackText Encoded track with ghost samples.
+ * @param {number} ms Lap duration in milliseconds.
+ */
+async function submitLap(code, trackText, ms) {
+  if (!code || !playerNick) return;
+  try {
+    const res = await fetch(home() + 'lap.php', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code, nick: playerNick, track: trackText }),
+      signal: AbortSignal.timeout?.(5000),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || `lap.php answered ${res.status}`);
+    pendingLap = null;
+    toggleNickClaim(false);
+    holderNick = data.best_nick || holderNick;
+    renderBoard(data.leaderboard, data.laps_count);
+    if (data.is_record) {
+      $('panel-title').textContent = `New track record by ${playerNick}!`;
+      $('panel-note').textContent = `Ranked #1 on this track (${data.laps_count} laps total).`;
+      if (rival && ms < rival.ms) rival = { ms, samples: lap.samples, text: trackText };
+    } else if (data.rank) {
+      const recordTxt = data.best_ms ? ` Record: ${clock(data.best_ms)}${data.best_nick ? ' by ' + data.best_nick : ''}.` : '';
+      $('panel-note').textContent = `Ranked #${data.rank}.${recordTxt}`;
+    }
+  } catch (error) {
+    console.warn('Lap submit failed:', error.message);
+  }
+}
+
+/**
+ * Fetches leaderboard metadata and ensures the #1 record ghost is current.
+ *
+ * @author Mertcan Ekren <mertcanekren@gmail.com>
+ * @param {string} code Six-character track code.
+ */
+async function loadTrackMeta(code) {
+  if (!code) return;
+  try {
+    const res = await fetch(home() + `tracks.php?c=${encodeURIComponent(code)}`, { signal: AbortSignal.timeout?.(5000) });
+    if (!res.ok) return;
+    const data = await res.json();
+    if (currentCode !== code) return;
+    holderNick = data.best_nick || data.creator_nick || holderNick;
+    renderBoard(data.leaderboard, data.laps_count);
+    if (data.best_ms && data.track && (!rival || data.best_ms < rival.ms)) {
+      const decoded = decode(data.track);
+      if (decoded?.ghost) {
+        rival = decoded.ghost;
+        rival.text = data.track;
+        if (mode === 'done' && !best) {
+          $('panel-title').textContent = holderNick ? `Record held by ${holderNick}` : 'Somebody drew this track and left a ghost on it';
+          $('panel-time').textContent = clock(rival.ms);
+          $('panel-note').textContent = 'Beat the #1 ghost to claim the record.';
+        }
+      }
+    }
+  } catch (error) {
+    console.warn('Track metadata unavailable:', error.message);
+  }
 }
 
 /**
@@ -147,12 +342,30 @@ function finishLap() {
   if (record) { best = { ms, samples: lap.samples }; world.celebrate(car); }
   const diff = before ? Math.abs(ms - before.ms) / 1000 : 0;
   const won = before && ms < before.ms;
+  const encoded = encode(control, best);
+  const shareText = opponent().text ?? encoded;
+
   $('panel-title').textContent = !before ? 'Your track, your record' : won ? (before === rival ? 'Challenge beaten' : 'New best lap') : (before === rival ? 'The ghost wins this one' : 'Your best lap still stands');
   $('panel-time').textContent = clock(ms);
   $('panel-note').textContent = before ? `${diff.toFixed(2)} s ${won ? 'faster than' : 'behind'} the ghost.` : 'Race again and your best lap drives along as a ghost.';
   $('race').textContent = 'Race again';
   $('share').hidden = $('post').hidden = false;
-  shorten(opponent().text ?? encode(control, opponent()));
+
+  if (currentCode) {
+    history.replaceState(null, '', home() + currentCode);
+    if (playerNick) {
+      toggleNickClaim(false);
+      submitLap(currentCode, encoded, ms);
+    } else {
+      pendingLap = { code: currentCode, track: encoded, ms };
+      toggleNickClaim(true);
+    }
+  } else {
+    pendingLap = playerNick ? null : { code: null, track: encoded, ms };
+    toggleNickClaim(!playerNick);
+    shorten(shareText);
+  }
+
   sound.beep(won || !before ? 880 : 330, 0.4);
   setMode('done');
 }
@@ -178,10 +391,146 @@ function shorten(text) {
   if (saving?.text === text) return;
   history.replaceState(null, '', home() + '#' + text);
   const job = saving = { text };
-  job.done = fetch(home() + 'save.php', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ track: text }), signal: AbortSignal.timeout?.(4000) })
+  job.done = fetch(home() + 'save.php', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ track: text, nick: playerNick }),
+    signal: AbortSignal.timeout?.(4000),
+  })
     .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`save.php answered ${r.status}`))))
-    .then(({ code }) => { if (saving === job && /^[A-Za-z0-9]{6}$/.test(code)) history.replaceState(null, '', home() + code); })
+    .then((data) => {
+      if (saving === job && /^[A-Za-z0-9]{6}$/.test(data.code)) {
+        currentCode = data.code;
+        if (pendingLap && !pendingLap.code) pendingLap.code = data.code;
+        history.replaceState(null, '', home() + data.code);
+        if (Array.isArray(data.leaderboard)) {
+          holderNick = data.best_nick || holderNick;
+          renderBoard(data.leaderboard, data.laps_count);
+        } else {
+          loadTrackMeta(data.code);
+        }
+      }
+    })
     .catch((error) => { console.warn('Short link not available:', error.message); if (saving === job) saving = null; });
+}
+
+/**
+ * Opens the community tracks modal and loads the selected sort order.
+ *
+ * @author Mertcan Ekren <mertcanekren@gmail.com>
+ * @param {string} sort Sort key: "popular" or "recent".
+ */
+function openGallery(sort = gallerySort) {
+  gallerySort = sort;
+  $('gallery').hidden = false;
+  held.clear();
+  loadGallery(sort);
+}
+
+/**
+ * Closes any open modal dialog.
+ *
+ * @author Mertcan Ekren <mertcanekren@gmail.com>
+ */
+function closeModals() {
+  $('gallery').hidden = true;
+  $('nick-modal').hidden = true;
+}
+
+/**
+ * Loads tracks from tracks.php and renders the card grid using safe DOM APIs.
+ *
+ * @author Mertcan Ekren <mertcanekren@gmail.com>
+ * @param {string} sort Sort key: "popular" or "recent".
+ */
+async function loadGallery(sort) {
+  gallerySort = sort;
+  for (const btn of document.querySelectorAll('.gallery__tabs button')) {
+    const active = btn.dataset.sort === sort;
+    btn.classList.toggle('is-active', active);
+    btn.setAttribute('aria-selected', String(active));
+  }
+  const status = $('gallery-status');
+  const grid = $('gallery-grid');
+  grid.textContent = '';
+  status.hidden = false;
+  status.textContent = 'Loading tracks…';
+  try {
+    const res = await fetch(home() + `tracks.php?sort=${encodeURIComponent(sort)}&limit=24`, { signal: AbortSignal.timeout?.(5000) });
+    if (!res.ok) throw new Error(`tracks.php answered ${res.status}`);
+    const data = await res.json();
+    const list = Array.isArray(data.tracks) ? data.tracks : [];
+    if (!list.length) {
+      status.textContent = 'No tracks yet. Draw the first one and set the record!';
+      return;
+    }
+    status.hidden = true;
+    for (const item of list) {
+      const card = document.createElement('button');
+      card.type = 'button';
+      card.className = 'track-card';
+      const img = document.createElement('img');
+      img.className = 'track-card__img';
+      img.loading = 'lazy';
+      img.alt = `Track ${item.code}`;
+      img.src = home() + `preview.php?c=${encodeURIComponent(item.code)}`;
+      const meta = document.createElement('div');
+      meta.className = 'track-card__meta';
+      const time = document.createElement('span');
+      time.className = 'track-card__time';
+      time.textContent = item.best_ms ? clock(item.best_ms) : 'No time';
+      const laps = document.createElement('span');
+      laps.className = 'track-card__laps';
+      laps.textContent = item.laps_count === 1 ? '1 lap' : `${item.laps_count} laps`;
+      meta.append(time, laps);
+      const holder = document.createElement('span');
+      holder.className = 'track-card__holder';
+      const who = item.best_nick || item.creator_nick || '';
+      holder.textContent = who ? `Record: ${who}` : `Code: ${item.code}`;
+      card.append(img, meta, holder);
+      card.addEventListener('click', () => openServerTrack(item.code));
+      grid.append(card);
+    }
+  } catch (error) {
+    status.textContent = 'Could not load tracks right now.';
+    console.warn('Gallery load failed:', error.message);
+  }
+}
+
+/**
+ * Loads a community track by short code and opens its race panel with the #1 record ghost.
+ *
+ * @author Mertcan Ekren <mertcanekren@gmail.com>
+ * @param {string} code Six-character short code.
+ */
+async function openServerTrack(code) {
+  try {
+    const res = await fetch(home() + `tracks.php?c=${encodeURIComponent(code)}`, { signal: AbortSignal.timeout?.(5000) });
+    if (!res.ok) throw new Error(`tracks.php answered ${res.status}`);
+    const data = await res.json();
+    currentCode = data.code;
+    holderNick = data.best_nick || data.creator_nick || '';
+    if (openLink(data.track, data.code, holderNick)) {
+      renderBoard(data.leaderboard, data.laps_count);
+      history.replaceState(null, '', home() + data.code);
+      closeModals();
+    }
+  } catch (error) {
+    console.warn('Failed to open track:', error.message);
+  }
+}
+
+/**
+ * Opens the nickname modal.
+ *
+ * @author Mertcan Ekren <mertcanekren@gmail.com>
+ */
+function openNickModal() {
+  held.clear();
+  $('nick-error').hidden = true;
+  $('nick-input').value = playerNick;
+  $('nick-modal').hidden = false;
+  $('nick-input').focus();
 }
 
 /**
@@ -323,6 +672,12 @@ function bind() {
   canvas.addEventListener('pointercancel', up);
   addEventListener('contextmenu', (e) => e.preventDefault());
   addEventListener('keydown', (e) => {
+    if (e.code === 'Escape' && (!$('gallery').hidden || !$('nick-modal').hidden)) {
+      closeModals();
+      return;
+    }
+    const tag = e.target?.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || !$('gallery').hidden || !$('nick-modal').hidden) return;
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     if (mode === 'race' || mode === 'count') {
       if (e.code.startsWith('Arrow') || e.code === 'Space') e.preventDefault();
@@ -334,11 +689,58 @@ function bind() {
   addEventListener('keyup', (e) => held.delete(e.code));
   addEventListener('blur', () => { held.clear(); touches.clear(); });
   addEventListener('resize', () => world.resize());
-  addEventListener('hashchange', () => { if (!openLink(location.hash.slice(1))) startDrawing('That link is broken. Draw your own track instead.'); });
+  addEventListener('hashchange', () => {
+    if (!openLink(location.hash.slice(1))) startDrawing('That link is broken. Draw your own track instead.');
+  });
 
   for (const type of ['pointerup', 'keydown']) addEventListener(type, () => sound.unlock(), true);
   $('race').addEventListener('click', startRace);
   $('redraw').addEventListener('click', () => startDrawing());
+  $('tracks-btn').addEventListener('click', () => openGallery(gallerySort));
+  $('panel-tracks').addEventListener('click', () => openGallery(gallerySort));
+  $('gallery-close').addEventListener('click', closeModals);
+  $('gallery').addEventListener('click', (e) => { if (e.target === $('gallery')) closeModals(); });
+  for (const tab of document.querySelectorAll('.gallery__tabs button')) {
+    tab.addEventListener('click', () => loadGallery(tab.dataset.sort));
+  }
+
+  $('nick-btn').addEventListener('click', openNickModal);
+  $('nick-close').addEventListener('click', closeModals);
+  $('nick-cancel').addEventListener('click', closeModals);
+  $('nick-modal').addEventListener('click', (e) => { if (e.target === $('nick-modal')) closeModals(); });
+  $('nick-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const clean = validNick($('nick-input').value);
+    if (!clean) {
+      $('nick-error').hidden = false;
+      $('nick-error').textContent = 'Nickname must be 2–20 characters (letters, numbers, space, _ . -).';
+      return;
+    }
+    setNick(clean);
+    closeModals();
+    renderBoard(leaderboard, lapsCount);
+    if (pendingLap?.code) {
+      await submitLap(pendingLap.code, pendingLap.track, pendingLap.ms);
+    }
+  });
+
+  $('nick-claim').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const clean = validNick($('nick-claim-input').value);
+    if (!clean) {
+      $('nick-claim-msg').textContent = 'Nickname must be 2–20 characters.';
+      return;
+    }
+    setNick(clean);
+    if (saving?.done) await saving.done;
+    const targetCode = pendingLap?.code || currentCode;
+    if (targetCode && pendingLap) {
+      await submitLap(targetCode, pendingLap.track, pendingLap.ms);
+    } else {
+      toggleNickClaim(false);
+    }
+  });
+
   $('sound').addEventListener('click', (e) => {
     const on = sound.toggle();
     e.currentTarget.textContent = on ? 'Sound on' : 'Sound off';
@@ -361,31 +763,50 @@ function bind() {
  *
  * @author Mertcan Ekren <mertcanekren@gmail.com>
  * @param {string} text Track text from the address or from the server.
+ * @param {string|null} code Optional six-character server track code.
+ * @param {string} holder Optional nickname of the current record holder.
  * @returns {boolean} False when the link is broken.
  */
-function openLink(text) {
+function openLink(text, code = null, holder = '') {
   const data = decode(text);
   if (!data || !openTrack(data.control)) return false;
   best = null;
   saving = null;
+  pendingLap = null;
+  currentCode = code;
+  holderNick = holder;
   rival = data.ghost;
   // Losing to this ghost shares the same link again. The older long links cannot be saved, so those are packed anew.
   if (rival && text[0] === 'C') rival.text = text;
   world.setRise(1);
-  $('panel-title').textContent = rival ? 'Somebody drew this track and left a ghost on it' : 'Somebody drew this track';
+  toggleNickClaim(false);
+  $('panel-title').textContent = rival
+    ? (holderNick ? `Record held by ${holderNick}` : 'Somebody drew this track and left a ghost on it')
+    : 'Somebody drew this track';
   $('panel-time').textContent = rival ? clock(rival.ms) : '';
-  $('panel-note').textContent = rival ? 'That is the time to beat.' : 'Nobody has set a time yet.';
+  $('panel-note').textContent = rival ? 'Beat the #1 ghost to claim the record.' : 'Nobody has set a time yet.';
   $('race').textContent = rival ? 'Race the ghost' : 'Race';
   $('share').hidden = $('post').hidden = true;
+  if (!currentCode) renderBoard([], 0);
   setMode('done');
   return true;
 }
 
 try {
+  setNick(playerNick);
   world = new World(canvas);
   bind();
+  const metaCode = document.querySelector('meta[name="scribble-code"]')?.content || null;
+  const metaHolder = document.querySelector('meta[name="scribble-holder"]')?.content || '';
   const shared = location.hash.slice(1) || document.querySelector('meta[name="scribble-track"]')?.content;
-  if (shared && !openLink(shared)) startDrawing('That link is broken. Draw your own track instead.');
+  if (shared) {
+    const code = location.hash.slice(1) ? null : metaCode;
+    if (!openLink(shared, code, code ? metaHolder : '')) {
+      startDrawing('That link is broken. Draw your own track instead.');
+    } else if (code) {
+      loadTrackMeta(code);
+    }
+  }
   let last = performance.now();
   world.renderer.setAnimationLoop((now) => {
     frame(Math.min(0.05, Math.max(0, now - last) / 1000));

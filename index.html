@@ -6,11 +6,11 @@
 <title>Scribble GP: draw a line, race on it</title>
 <meta name="description" content="Draw one line on paper. It folds up into a 3D race track. Send the link and your friends race your ghost.">
 <meta name="theme-color" content="#f3efe2">
-<link rel="stylesheet" href="style.css?v=be19604a">
+<link rel="stylesheet" href="style.css?v=c28eca01">
 <script type="importmap">
 {
   "imports": {
-    "./js/app.js": "./js/app.js?v=96edd24e",
+    "./js/app.js": "./js/app.js?v=b862aff9",
     "./js/car.js": "./js/car.js?v=12f757f6",
     "./js/sound.js": "./js/sound.js?v=2914191d",
     "./js/toys.js": "./js/toys.js?v=142307db",
@@ -26,7 +26,11 @@
 
 <header class="top">
   <h1>Scribble GP</h1>
-  <button type="button" id="sound" aria-pressed="true">Sound on</button>
+  <div class="top__actions">
+    <button type="button" id="tracks-btn">Tracks</button>
+    <button type="button" id="nick-btn">Set nick</button>
+    <button type="button" id="sound" aria-pressed="true">Sound on</button>
+  </div>
 </header>
 
 <section id="intro" class="intro">
@@ -44,14 +48,61 @@
   <h2 id="panel-title"></h2>
   <p id="panel-time" class="panel__time"></p>
   <p id="panel-note"></p>
+  <form id="nick-claim" class="nick-claim" hidden>
+    <label for="nick-claim-input" class="sr-only">Your nickname</label>
+    <input id="nick-claim-input" type="text" minlength="2" maxlength="20" placeholder="Your nickname" autocomplete="nickname">
+    <button type="submit" class="is-main">Save time</button>
+    <p id="nick-claim-msg" class="nick-claim__msg"></p>
+  </form>
+  <div id="board" class="board" hidden>
+    <div class="board__head">
+      <h3>Leaderboard</h3>
+      <span id="board-laps" class="board__laps"></span>
+    </div>
+    <ol id="board-list" class="board__list"></ol>
+  </div>
   <div class="panel__buttons">
     <button type="button" id="race" class="is-main">Race</button>
     <button type="button" id="share">Copy link</button>
     <button type="button" id="post">Post on X</button>
+    <button type="button" id="panel-tracks">All tracks</button>
     <button type="button" id="redraw">Draw a new track</button>
   </div>
 </section>
 
-<script type="module" src="js/app.js?v=96edd24e"></script>
+<div id="gallery" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="gallery-title">
+  <div class="modal__box modal__box--wide">
+    <div class="modal__head">
+      <h2 id="gallery-title">Community tracks</h2>
+      <button type="button" id="gallery-close" class="modal__close">Close</button>
+    </div>
+    <div class="gallery__tabs" role="tablist" aria-label="Sort tracks">
+      <button type="button" class="is-active" data-sort="popular" role="tab" aria-selected="true">Popular</button>
+      <button type="button" data-sort="recent" role="tab" aria-selected="false">Newest</button>
+    </div>
+    <p id="gallery-status" class="modal__status" hidden></p>
+    <div id="gallery-grid" class="gallery__grid"></div>
+  </div>
+</div>
+
+<div id="nick-modal" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="nick-title">
+  <div class="modal__box">
+    <div class="modal__head">
+      <h2 id="nick-title">Choose a nickname</h2>
+      <button type="button" id="nick-close" class="modal__close">Close</button>
+    </div>
+    <form id="nick-form" class="nick-form">
+      <label for="nick-input">Shown on leaderboards and track records (2–20 chars).</label>
+      <input id="nick-input" type="text" minlength="2" maxlength="20" placeholder="e.g. DriftKing" autocomplete="nickname">
+      <p id="nick-error" class="modal__error" hidden></p>
+      <div class="nick-form__actions">
+        <button type="submit" class="is-main">Save</button>
+        <button type="button" id="nick-cancel">Cancel</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script type="module" src="js/app.js?v=b862aff9"></script>
 </body>
 </html>
