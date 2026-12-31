@@ -59,5 +59,30 @@ if ($code !== '') {
         $html .= "<meta $name content=\"" . htmlspecialchars($content, ENT_QUOTES, 'UTF-8') . "\">\n";
     }
     $page = str_replace('</head>', $html . '</head>', $page);
+} else {
+    $base = '';
+    try {
+        $base = settings()['base_url'];
+    } catch (Throwable $e) {
+        // Leave base empty when config.php is missing on static setups.
+    }
+    if ($base !== '') {
+        $tags = [
+            'property="og:type"' => 'website',
+            'property="og:site_name"' => 'Scribble GP',
+            'property="og:title"' => 'Scribble GP — Draw a line, race on it',
+            'property="og:description"' => 'Draw one line on paper. It folds into a 3D race track. Beat the #1 ghost and climb the leaderboard.',
+            'property="og:url"' => $base,
+            'property="og:image"' => $base . 'og-image.png',
+            'property="og:image:width"' => '1200',
+            'property="og:image:height"' => '630',
+            'name="twitter:card"' => 'summary_large_image',
+        ];
+        $html = '';
+        foreach ($tags as $name => $content) {
+            $html .= "<meta $name content=\"" . htmlspecialchars($content, ENT_QUOTES, 'UTF-8') . "\">\n";
+        }
+        $page = str_replace('</head>', $html . '</head>', $page);
+    }
 }
 echo $page;

@@ -330,6 +330,23 @@ async function loadTrackMeta(code) {
 }
 
 /**
+ * Sets the main race button label with an optional R shortcut keycap on desktop.
+ *
+ * @author Mertcan Ekren <mertcanekren@gmail.com>
+ * @param {string} label Button text.
+ */
+function setRaceLabel(label) {
+  const btn = $('race');
+  btn.textContent = label;
+  if (!TOUCH) {
+    const kbd = document.createElement('kbd');
+    kbd.className = 'kbd';
+    kbd.textContent = 'R';
+    btn.append(kbd);
+  }
+}
+
+/**
  * Shows the result of a lap.
  *
  * @author Mertcan Ekren <mertcanekren@gmail.com>
@@ -348,7 +365,7 @@ function finishLap() {
   $('panel-title').textContent = !before ? 'Your track, your record' : won ? (before === rival ? 'Challenge beaten' : 'New best lap') : (before === rival ? 'The ghost wins this one' : 'Your best lap still stands');
   $('panel-time').textContent = clock(ms);
   $('panel-note').textContent = before ? `${diff.toFixed(2)} s ${won ? 'faster than' : 'behind'} the ghost.` : 'Race again and your best lap drives along as a ghost.';
-  $('race').textContent = 'Race again';
+  setRaceLabel('Race again');
   $('share').hidden = $('post').hidden = false;
 
   if (currentCode) {
@@ -679,9 +696,13 @@ function bind() {
     const tag = e.target?.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA' || !$('gallery').hidden || !$('nick-modal').hidden) return;
     if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.code === 'KeyR' && !e.repeat && track && (mode === 'race' || mode === 'count' || mode === 'done')) {
+      e.preventDefault();
+      startRace();
+      return;
+    }
     if (mode === 'race' || mode === 'count') {
       if (e.code.startsWith('Arrow') || e.code === 'Space') e.preventDefault();
-      if (e.code === 'KeyR' && !e.repeat) startRace();
       if (e.code === 'Backspace' && mode === 'race') putBack(car, track);
     }
     held.add(e.code);
@@ -785,7 +806,7 @@ function openLink(text, code = null, holder = '') {
     : 'Somebody drew this track';
   $('panel-time').textContent = rival ? clock(rival.ms) : '';
   $('panel-note').textContent = rival ? 'Beat the #1 ghost to claim the record.' : 'Nobody has set a time yet.';
-  $('race').textContent = rival ? 'Race the ghost' : 'Race';
+  setRaceLabel(rival ? 'Race the ghost' : 'Race');
   $('share').hidden = $('post').hidden = true;
   if (!currentCode) renderBoard([], 0);
   setMode('done');
