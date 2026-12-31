@@ -1,6 +1,6 @@
 <?php
 declare(strict_types=1);
-// Lists community tracks (GET ?sort=popular|recent&limit=24&offset=0) or returns one track with its leaderboard (GET ?c=x7Kp2q).
+// Lists community tracks (GET ?sort=popular|recent&limit=24&offset=0), global player rankings (GET ?view=players), or one track with its leaderboard (GET ?c=x7Kp2q).
 require __DIR__ . '/server/store.php';
 
 if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
@@ -10,6 +10,43 @@ if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
 
 try {
     $pdo = database(settings());
+
+    if (($_GET['view'] ?? '') === 'players') {
+        $limit = isset($_GET['limit']) ? max(1, min(100, (int) $_GET['limit'])) : 50;
+        $stmt = $pdo->prepare(
+            "SELECT
+               l.nick,
+               COALESCE(r.records_count, 0) AS records_count,
+               COUNT(*) AS tracks_count,
+               SUM(l.laps_count) AS total_laps,
+               MAX(l.updated_at) AS last_active
+             FROM scribble_laps l
+             LEFT JOIN (
+               SELECT best_nick, COUNT(*) AS records_count
+               FROM scribble_tracks
+               WHERE best_nick <> ''
+               GROUP BY best_nick
+             ) r ON r.best_nick COLLATE utf8mb4_unicode_ci = l.nick COLLATE utf8mb4_unicode_ci
+             GROUP BY l.nick, r.records_count
+             ORDER BY records_count DESC, total_laps DESC, tracks_count DESC, last_active DESC
+             LIMIT :limit"
+        );
+        $stmt->bindValue(':limit', $limit, PDO::PARAM_INT);
+        $stmt->execute();
+        $rows = $stmt->fetchAll();
+        $players = [];
+        foreach ($rows as $i => $row) {
+            $players[] = [
+                'rank' => $i + 1,
+                'nick' => (string) $row['nick'],
+                'records_count' => (int) $row['records_count'],
+                'tracks_count' => (int) $row['tracks_count'],
+                'total_laps' => (int) $row['total_laps'],
+                'last_active' => (string) $row['last_active'],
+            ];
+        }
+        jsonAnswer(200, ['players' => $players]);
+    }
 
     if (isset($_GET['c'])) {
         $code = $_GET['c'];

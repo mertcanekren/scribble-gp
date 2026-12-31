@@ -72,13 +72,19 @@ try {
         } elseif ($ms < (int) $existing['lap_ms']) {
             $upd = $pdo->prepare(
                 'UPDATE scribble_laps
-                 SET lap_ms = :ms, track = :track, ip_hash = :ip, updated_at = NOW()
+                 SET lap_ms = :ms, laps_count = laps_count + 1, track = :track, ip_hash = :ip, updated_at = NOW()
                  WHERE id = :id'
             );
             $upd->execute(['ms' => $ms, 'track' => $track, 'ip' => $ip, 'id' => (int) $existing['id']]);
             $improved = true;
             $personalBest = $ms;
         } else {
+            $upd = $pdo->prepare(
+                'UPDATE scribble_laps
+                 SET laps_count = laps_count + 1, ip_hash = :ip, updated_at = NOW()
+                 WHERE id = :id'
+            );
+            $upd->execute(['ip' => $ip, 'id' => (int) $existing['id']]);
             $improved = false;
             $personalBest = (int) $existing['lap_ms'];
         }

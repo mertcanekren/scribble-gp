@@ -34,6 +34,10 @@ let lapsCount = 0;
 let playerNick = readStoredNick();
 let pendingLap = null;
 let gallerySort = 'popular';
+let lastClock = '';
+let lastKmh = '';
+let lastGear = '';
+let lastGap = '';
 
 /**
  * Validates and normalizes a nickname to match server rules.
@@ -115,6 +119,7 @@ function setMode(next) {
   document.body.classList.toggle('is-racing', next !== 'draw');
   $('intro').hidden = next !== 'draw';
   $('hud').hidden = next !== 'count' && next !== 'race';
+  $('speedo').hidden = next !== 'count' && next !== 'race';
   $('panel').hidden = next !== 'done';
   $('keys').hidden = next !== 'count' && next !== 'race';
   if (next !== 'count') { $('count').textContent = ''; lastCount = ''; }
@@ -237,8 +242,10 @@ function startRace() {
   world.setRise(1);
   world.showCars(true, Boolean(opponent()));
   $('keys').textContent = TOUCH ? 'Hold left or right to steer. Both to brake.' : '← → steer   ↓ brake and drift   R restart';
-  $('clock').textContent = clock(0);
-  $('gap').textContent = '';
+  $('clock').textContent = lastClock = clock(0);
+  $('gap').textContent = lastGap = '';
+  lastKmh = '';
+  lastGear = '';
   setMode('count');
 }
 
@@ -288,6 +295,7 @@ async function submitLap(code, trackText, ms) {
       $('panel-title').textContent = `New track record by ${playerNick}!`;
       $('panel-note').textContent = `Ranked #1 on this track (${data.laps_count} laps total).`;
       if (rival && ms < rival.ms) rival = { ms, samples: lap.samples, text: trackText };
+      sound.finish(true, true);
     } else if (data.rank) {
       const recordTxt = data.best_ms ? ` Record: ${clock(data.best_ms)}${data.best_nick ? ' by ' + data.best_nick : ''}.` : '';
       $('panel-note').textContent = `Ranked #${data.rank}.${recordTxt}`;
@@ -383,7 +391,7 @@ function finishLap() {
     shorten(shareText);
   }
 
-  sound.beep(won || !before ? 880 : 330, 0.4);
+  sound.finish(won || !before, false);
   setMode('done');
 }
 
@@ -469,9 +477,71 @@ async function loadGallery(sort) {
   }
   const status = $('gallery-status');
   const grid = $('gallery-grid');
+  const playersBox = $('gallery-players');
   grid.textContent = '';
+  playersBox.textContent = '';
+  const isPlayers = sort === 'players';
+  grid.hidden = isPlayers;
+  playersBox.hidden = !isPlayers;
   status.hidden = false;
-  status.textContent = 'Loading tracks…';
+  status.textContent = isPlayers ? 'Loading rankings…' : 'Loading tracks…';
+
+  if (isPlayers) {
+    try {
+      const res = await fetch(home() + 'tracks.php?view=players&limit=50', { signal: AbortSignal.timeout?.(5000) });
+      if (!res.ok) throw new Error(`tracks.php answered ${res.status}`);
+      const data = await res.json();
+      const rows = Array.isArray(data.players) ? data.players : [];
+      if (!rows.length) {
+        status.textContent = 'No ranked players yet. Set a nickname and finish a lap!';
+        return;
+      }
+      status.hidden = true;
+      const table = document.createElement('table');
+      table.className = 'players__table';
+      const thead = document.createElement('thead');
+      const htr = document.createElement('tr');
+      for (const [label, cls] of [['#', 'players__rank'], ['Player', ''], ['Records', 'is-num'], ['Tracks', 'is-num'], ['Laps', 'is-num']]) {
+        const th = document.createElement('th');
+        th.textContent = label;
+        if (cls) th.className = cls;
+        htr.append(th);
+      }
+      thead.append(htr);
+      const tbody = document.createElement('tbody');
+      for (const p of rows) {
+        const tr = document.createElement('tr');
+        const isRecord = p.rank === 1 && p.records_count > 0;
+        const isMe = playerNick && p.nick.toLowerCase() === playerNick.toLowerCase();
+        if (isRecord) tr.classList.add('is-record');
+        if (isMe) tr.classList.add('is-me');
+        const cRank = document.createElement('td');
+        cRank.className = 'players__rank';
+        cRank.textContent = `#${p.rank}`;
+        const cNick = document.createElement('td');
+        cNick.className = 'players__nick';
+        cNick.textContent = p.nick;
+        const cRec = document.createElement('td');
+        cRec.className = 'is-num';
+        cRec.textContent = String(p.records_count);
+        const cTrk = document.createElement('td');
+        cTrk.className = 'is-num';
+        cTrk.textContent = String(p.tracks_count);
+        const cLaps = document.createElement('td');
+        cLaps.className = 'is-num';
+        cLaps.textContent = String(p.total_laps);
+        tr.append(cRank, cNick, cRec, cTrk, cLaps);
+        tbody.append(tr);
+      }
+      table.append(thead, tbody);
+      playersBox.append(table);
+    } catch (error) {
+      status.textContent = 'Could not load rankings right now.';
+      console.warn('Rankings load failed:', error.message);
+    }
+    return;
+  }
+
   try {
     const res = await fetch(home() + `tracks.php?sort=${encodeURIComponent(sort)}&limit=24`, { signal: AbortSignal.timeout?.(5000) });
     if (!res.ok) throw new Error(`tracks.php answered ${res.status}`);
@@ -483,9 +553,11 @@ async function loadGallery(sort) {
     }
     status.hidden = true;
     for (const item of list) {
-      const card = document.createElement('button');
-      card.type = 'button';
+      const card = document.createElement('div');
       card.className = 'track-card';
+      const main = document.createElement('button');
+      main.type = 'button';
+      main.className = 'track-card__main';
       const img = document.createElement('img');
       img.className = 'track-card__img';
       img.loading = 'lazy';
@@ -504,8 +576,30 @@ async function loadGallery(sort) {
       holder.className = 'track-card__holder';
       const who = item.best_nick || item.creator_nick || '';
       holder.textContent = who ? `Record: ${who}` : `Code: ${item.code}`;
-      card.append(img, meta, holder);
-      card.addEventListener('click', () => openServerTrack(item.code));
+      main.append(img, meta, holder);
+      main.addEventListener('click', () => openServerTrack(item.code));
+
+      const actions = document.createElement('div');
+      actions.className = 'track-card__actions';
+      const raceBtn = document.createElement('button');
+      raceBtn.type = 'button';
+      raceBtn.className = 'is-main';
+      raceBtn.textContent = 'Race';
+      raceBtn.addEventListener('click', () => openServerTrack(item.code));
+      const copyBtn = document.createElement('button');
+      copyBtn.type = 'button';
+      copyBtn.textContent = 'Copy link';
+      copyBtn.addEventListener('click', async () => {
+        const url = new URL(item.code, location.origin + home()).href;
+        try {
+          await navigator.clipboard.writeText(url);
+          confirmOn(copyBtn, 'Copied');
+        } catch {
+          confirmOn(copyBtn, 'Copy blocked');
+        }
+      });
+      actions.append(raceBtn, copyBtn);
+      card.append(main, actions);
       grid.append(card);
     }
   } catch (error) {
@@ -591,8 +685,13 @@ function showGap(ghost, ms) {
   if (i < 1 || ms < 1500) return;
   const a = ghost.samples[i - 1], b = ghost.samples[i], u = (at - a[0]) / (b[0] - a[0] || 1);
   const gap = (ms - ((i - 1 + u) / (ghost.samples.length - 1)) * ghost.ms) / 1000;
-  $('gap').textContent = (gap < 0 ? '−' : '+') + Math.abs(gap).toFixed(2);
-  $('gap').className = 'hud__gap ' + (gap < 0 ? 'is-ahead' : 'is-behind');
+  const text = (gap < 0 ? '−' : '+') + Math.abs(gap).toFixed(2);
+  if (text !== lastGap) {
+    lastGap = text;
+    const el = $('gap');
+    el.textContent = text;
+    el.className = 'hud__gap ' + (gap < 0 ? 'is-ahead' : 'is-behind');
+  }
 }
 
 /**
@@ -612,8 +711,8 @@ function frame(dt) {
   if (mode === 'count') {
     world.chase(car, 1, dt);
     const text = modeTime < 0.6 ? '' : String(Math.max(1, 3 - Math.floor((modeTime - 0.6) / 0.7)));
-    if (text !== lastCount) { $('count').textContent = lastCount = text; if (text) sound.beep(440); }
-    if (modeTime > 2.7) { setMode('race'); sound.beep(880, 0.3); }
+    if (text !== lastCount) { $('count').textContent = lastCount = text; if (text) sound.countdown(false); }
+    if (modeTime > 2.7) { setMode('race'); sound.countdown(true); }
   }
   if (mode === 'race') {
     spare += dt;
@@ -633,9 +732,25 @@ function frame(dt) {
     world.placeCar(world.player, car, car.steer, clamp(car.steer * car.speed * 0.0022, -0.12, 0.12));
     const ghost = opponent(), ms = lap.ticks * TICK * 1000;
     if (ghost && (mode === 'count' || mode === 'race')) world.placeCar(world.ghost, ghostAt(ghost, ms));
-    if (mode === 'race') { $('clock').textContent = clock(ms); if (ghost) showGap(ghost, ms); if (modeTime > 5) $('keys').hidden = true; }
+    if (mode === 'count' || mode === 'race') {
+      const spd = Math.max(0, car.speed);
+      const kmh = String(Math.round(spd * 3.8));
+      const gear = spd < 14 ? 'G1' : spd < 26 ? 'G2' : spd < 37 ? 'G3' : 'G4';
+      const pct = Math.min(100, (spd / 47) * 100);
+      if (kmh !== lastKmh) { lastKmh = kmh; $('speed-val').textContent = kmh; }
+      if (gear !== lastGear) { lastGear = gear; $('speed-gear').textContent = gear; }
+      const fill = $('speed-fill');
+      fill.style.width = pct.toFixed(1) + '%';
+      fill.classList.toggle('is-fast', pct > 84);
+    }
+    if (mode === 'race') {
+      const c = clock(ms);
+      if (c !== lastClock) { lastClock = c; $('clock').textContent = c; }
+      if (ghost) showGap(ghost, ms);
+      if (modeTime > 5) $('keys').hidden = true;
+    }
   }
-  sound.engine(car ? Math.max(0, car.speed) : 0, mode === 'race' || mode === 'count');
+  sound.engine(car ? Math.max(0, car.speed) : 0, mode === 'race' || mode === 'count', car ? { slip: car.slip, off: car.off } : undefined);
   world.render(dt);
 }
 
@@ -717,8 +832,9 @@ function bind() {
   for (const type of ['pointerup', 'keydown']) addEventListener(type, () => sound.unlock(), true);
   $('race').addEventListener('click', startRace);
   $('redraw').addEventListener('click', () => startDrawing());
-  $('tracks-btn').addEventListener('click', () => openGallery(gallerySort));
-  $('panel-tracks').addEventListener('click', () => openGallery(gallerySort));
+  $('tracks-btn').addEventListener('click', () => openGallery('popular'));
+  $('ranks-btn').addEventListener('click', () => openGallery('players'));
+  $('panel-tracks').addEventListener('click', () => openGallery('popular'));
   $('gallery-close').addEventListener('click', closeModals);
   $('gallery').addEventListener('click', (e) => { if (e.target === $('gallery')) closeModals(); });
   for (const tab of document.querySelectorAll('.gallery__tabs button')) {

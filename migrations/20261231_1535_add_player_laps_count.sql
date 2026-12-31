@@ -1,0 +1,2 @@
+ALTER TABLE scribble_laps
+  ADD COLUMN laps_count INT UNSIGNED NOT NULL DEFAULT 1 AFTER lap_ms;

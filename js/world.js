@@ -36,7 +36,12 @@ export class World {
   constructor(canvas) {
     this.time = { value: 0 };
     this.quality = Math.min(devicePixelRatio, 1.5);
+    this.blurOn = true;
     this.slow = 0;
+    this._m = new THREE.Matrix4();
+    this._q = new THREE.Quaternion();
+    this._e = new THREE.Euler();
+    this._s = new THREE.Vector3();
     this.renderer = new THREE.WebGLRenderer({ canvas, powerPreference: 'high-performance' });
     this.renderer.shadowMap.enabled = true;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -836,7 +841,7 @@ export class World {
     this.camera.lookAt(this.look);
     Object.assign(this.lens.uniforms.uFocus, { value: 0.42 });
     this.lens.uniforms.uLow.value = 0.5;
-    this.lens.uniforms.uBlur.value = damp(this.lens.uniforms.uBlur.value, 0.75 * e, 4, dt);
+    this.lens.uniforms.uBlur.value = this.blurOn ? damp(this.lens.uniforms.uBlur.value, 0.75 * e, 4, dt) : 0;
   }
 
   /**
@@ -856,7 +861,7 @@ export class World {
     this.camera.lookAt(this.look);
     this.lens.uniforms.uFocus.value = 0.47;
     this.lens.uniforms.uLow.value = 1;
-    this.lens.uniforms.uBlur.value = damp(this.lens.uniforms.uBlur.value, 1.5, 1.5, dt);
+    this.lens.uniforms.uBlur.value = this.blurOn ? damp(this.lens.uniforms.uBlur.value, 1.5, 1.5, dt) : 0;
     this.lightAt(0, 0, 230);
   }
 
@@ -917,7 +922,7 @@ export class World {
    */
   render(dt) {
     this.time.value += dt;
-    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler();
+    const m = this._m, q = this._q, e = this._e, sv = this._s;
     let moving = false;
     this.bits.forEach((b, i) => {
       if (b.life <= 0) return;
@@ -929,12 +934,22 @@ export class World {
       b.p.addScaledVector(b.v, dt);
       if (b.p.y < 0.25) { b.p.y = 0.25; b.v.set(0, 0, 0); }
       const s = Math.max(0.0001, b.s * Math.min(1, b.life * 3)), spin = b.v.lengthSq() > 0.01 ? b.life * 7 : 0;
-      this.bitMesh.setMatrixAt(i, m.compose(b.p, q.setFromEuler(e.set(b.k + spin, b.k * 2, spin * 0.7)), V(s, s, s)));
+      this.bitMesh.setMatrixAt(i, m.compose(b.p, q.setFromEuler(e.set(b.k + spin, b.k * 2, spin * 0.7)), sv.set(s, s, s)));
     });
     if (moving) this.bitMesh.instanceMatrix.needsUpdate = true;
     this.composer.render();
-    // Weak graphics chips get a lower resolution instead of a slideshow.
+    // Weak graphics chips drop the heavy lens blur first, then resolution if still slow.
     this.slow = dt > 0.03 ? this.slow + 1 : Math.max(0, this.slow - 1);
-    if (this.slow > 45 && this.quality > 0.8 && document.hasFocus()) { this.quality = Math.max(0.8, this.quality * 0.8); this.slow = 0; this.resize(); }
+    if (this.slow > 35 && document.hasFocus()) {
+      if (this.blurOn) {
+        this.blurOn = false;
+        this.lens.uniforms.uBlur.value = 0;
+        this.slow = 0;
+      } else if (this.quality > 0.8) {
+        this.quality = Math.max(0.8, this.quality * 0.8);
+        this.slow = 0;
+        this.resize();
+      }
+    }
   }
 }

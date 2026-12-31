@@ -9,16 +9,16 @@
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="icon" href="favicon-32x32.png" sizes="32x32" type="image/png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png" sizes="180x180">
-<link rel="stylesheet" href="style.css?v=7111fe9a">
+<link rel="stylesheet" href="style.css?v=a24feaa2">
 <script type="importmap">
 {
   "imports": {
-    "./js/app.js": "./js/app.js?v=8431ec48",
+    "./js/app.js": "./js/app.js?v=8d90f24e",
     "./js/car.js": "./js/car.js?v=12f757f6",
-    "./js/sound.js": "./js/sound.js?v=2914191d",
+    "./js/sound.js": "./js/sound.js?v=8480f415",
     "./js/toys.js": "./js/toys.js?v=142307db",
     "./js/track.js": "./js/track.js?v=581d7c1b",
-    "./js/world.js": "./js/world.js?v=0cdb05ad",
+    "./js/world.js": "./js/world.js?v=91aab7da",
     "./vendor/three.min.js": "./vendor/three.min.js?v=b4d33b0f"
   }
 }
@@ -31,6 +31,7 @@
   <h1>Scribble GP</h1>
   <div class="top__actions">
     <button type="button" id="tracks-btn">Tracks</button>
+    <button type="button" id="ranks-btn">Rankings</button>
     <button type="button" id="nick-btn">Set nick</button>
     <button type="button" id="sound" aria-pressed="true">Sound on</button>
   </div>
@@ -44,6 +45,14 @@
   <p id="clock" class="hud__clock">0:00.00</p>
   <p id="gap" class="hud__gap"></p>
 </section>
+<div id="speedo" class="speedo" hidden aria-hidden="true">
+  <div class="speedo__top">
+    <span id="speed-val" class="speedo__val">0</span>
+    <span class="speedo__unit">km/h</span>
+    <span id="speed-gear" class="speedo__gear">G1</span>
+  </div>
+  <div class="speedo__bar"><span id="speed-fill" class="speedo__fill"></span></div>
+</div>
 <p id="count" class="count" aria-live="assertive"></p>
 <p id="keys" class="keys" hidden></p>
 
@@ -82,9 +91,11 @@
     <div class="gallery__tabs" role="tablist" aria-label="Sort tracks">
       <button type="button" class="is-active" data-sort="popular" role="tab" aria-selected="true">Popular</button>
       <button type="button" data-sort="recent" role="tab" aria-selected="false">Newest</button>
+      <button type="button" data-sort="players" role="tab" aria-selected="false">Rankings</button>
     </div>
     <p id="gallery-status" class="modal__status" hidden></p>
     <div id="gallery-grid" class="gallery__grid"></div>
+    <div id="gallery-players" class="players" hidden></div>
   </div>
 </div>
 
@@ -106,6 +117,6 @@
   </div>
 </div>
 
-<script type="module" src="js/app.js?v=8431ec48"></script>
+<script type="module" src="js/app.js?v=8d90f24e"></script>
 </body>
 </html>
