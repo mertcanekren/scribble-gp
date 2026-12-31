@@ -49,7 +49,7 @@ try {
 
     $pdo->beginTransaction();
     try {
-        $lock = $pdo->prepare('SELECT best_ms, best_nick, laps_count FROM scribble_tracks WHERE code = :code FOR UPDATE');
+        $lock = $pdo->prepare('SELECT best_ms, best_nick, best_track, track, laps_count FROM scribble_tracks WHERE code = :code FOR UPDATE');
         $lock->execute(['code' => $code]);
         $locked = $lock->fetch();
         if ($locked === false) {
@@ -99,12 +99,14 @@ try {
             $isRecord = true;
             $bestMs = $ms;
             $bestNick = $nick;
+            $bestTrack = $track;
         } else {
             $updTrack = $pdo->prepare('UPDATE scribble_tracks SET laps_count = laps_count + 1 WHERE code = :code');
             $updTrack->execute(['code' => $code]);
             $isRecord = false;
             $bestMs = (int) $locked['best_ms'];
             $bestNick = (string) $locked['best_nick'];
+            $bestTrack = (string) ($locked['best_track'] ?: $locked['track']);
         }
 
         $lapsCount = (int) $locked['laps_count'] + 1;
@@ -128,6 +130,7 @@ try {
         'personal_best_ms' => $personalBest,
         'best_ms' => $bestMs,
         'best_nick' => $bestNick,
+        'best_track' => $bestTrack,
         'laps_count' => $lapsCount,
         'leaderboard' => fetchLeaderboard($pdo, $code, 10),
     ]);

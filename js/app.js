@@ -247,6 +247,7 @@ function startRace() {
   lastKmh = '';
   lastGear = '';
   setMode('count');
+  if (currentCode) loadTrackMeta(currentCode);
 }
 
 /**
@@ -266,6 +267,31 @@ function finishStroke() {
   renderBoard([], 0);
   world.showCars(true, false);
   setMode('fly');
+}
+
+/**
+ * Syncs the active rival ghost to the server's #1 fastest record for the current track.
+ *
+ * @author Mertcan Ekren <mertcanekren@gmail.com>
+ * @param {string|null|undefined} trackText Encoded #1 record track from the server.
+ * @param {number|null|undefined} bestMs Server #1 lap time in milliseconds.
+ * @param {string|undefined} nick Record holder nickname.
+ */
+function syncRecordGhost(trackText, bestMs, nick) {
+  if (nick) holderNick = nick;
+  if (!trackText) return;
+  const decoded = decode(trackText);
+  if (!decoded?.ghost) return;
+  if (!rival || decoded.ghost.ms < rival.ms || (bestMs && decoded.ghost.ms === bestMs && rival.ms !== bestMs)) {
+    rival = decoded.ghost;
+    rival.text = trackText;
+    if (mode === 'count' || mode === 'race') world.showCars(true, Boolean(opponent()));
+    if (mode === 'done' && !best) {
+      $('panel-title').textContent = holderNick ? `Record held by ${holderNick}` : 'Somebody drew this track and left a ghost on it';
+      $('panel-time').textContent = clock(rival.ms);
+      $('panel-note').textContent = 'Beat the #1 ghost to claim the record.';
+    }
+  }
 }
 
 /**
@@ -289,12 +315,12 @@ async function submitLap(code, trackText, ms) {
     if (!res.ok) throw new Error(data.error || `lap.php answered ${res.status}`);
     pendingLap = null;
     toggleNickClaim(false);
-    holderNick = data.best_nick || holderNick;
+    syncRecordGhost(data.best_track, data.best_ms, data.best_nick);
     renderBoard(data.leaderboard, data.laps_count);
     if (data.is_record) {
       $('panel-title').textContent = `New track record by ${playerNick}!`;
       $('panel-note').textContent = `Ranked #1 on this track (${data.laps_count} laps total).`;
-      if (rival && ms < rival.ms) rival = { ms, samples: lap.samples, text: trackText };
+      if (!rival || ms < rival.ms) rival = { ms, samples: lap.samples, text: trackText };
       sound.finish(true, true);
     } else if (data.rank) {
       const recordTxt = data.best_ms ? ` Record: ${clock(data.best_ms)}${data.best_nick ? ' by ' + data.best_nick : ''}.` : '';
@@ -314,24 +340,12 @@ async function submitLap(code, trackText, ms) {
 async function loadTrackMeta(code) {
   if (!code) return;
   try {
-    const res = await fetch(home() + `tracks.php?c=${encodeURIComponent(code)}`, { signal: AbortSignal.timeout?.(5000) });
+    const res = await fetch(home() + `tracks.php?c=${encodeURIComponent(code)}`, { cache: 'no-store', signal: AbortSignal.timeout?.(5000) });
     if (!res.ok) return;
     const data = await res.json();
     if (currentCode !== code) return;
-    holderNick = data.best_nick || data.creator_nick || holderNick;
+    syncRecordGhost(data.track, data.best_ms, data.best_nick || data.creator_nick);
     renderBoard(data.leaderboard, data.laps_count);
-    if (data.best_ms && data.track && (!rival || data.best_ms < rival.ms)) {
-      const decoded = decode(data.track);
-      if (decoded?.ghost) {
-        rival = decoded.ghost;
-        rival.text = data.track;
-        if (mode === 'done' && !best) {
-          $('panel-title').textContent = holderNick ? `Record held by ${holderNick}` : 'Somebody drew this track and left a ghost on it';
-          $('panel-time').textContent = clock(rival.ms);
-          $('panel-note').textContent = 'Beat the #1 ghost to claim the record.';
-        }
-      }
-    }
   } catch (error) {
     console.warn('Track metadata unavailable:', error.message);
   }
@@ -616,7 +630,7 @@ async function loadGallery(sort) {
  */
 async function openServerTrack(code) {
   try {
-    const res = await fetch(home() + `tracks.php?c=${encodeURIComponent(code)}`, { signal: AbortSignal.timeout?.(5000) });
+    const res = await fetch(home() + `tracks.php?c=${encodeURIComponent(code)}`, { cache: 'no-store', signal: AbortSignal.timeout?.(5000) });
     if (!res.ok) throw new Error(`tracks.php answered ${res.status}`);
     const data = await res.json();
     currentCode = data.code;
