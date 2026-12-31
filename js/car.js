@@ -2,6 +2,11 @@ import { ROAD_HALF, clamp, placeOn } from './track.js';
 
 const TOP_SPEED = 47;
 const MAX_OFF = 20;
+const SURFACES = {
+  asphalt: { top: TOP_SPEED, power: 30, brake: 44, grip: 7.5, driftGrip: 2.4, steer: 2.75, driftSteer: 3.3 },
+  dirt: { top: 44, power: 29, brake: 38, grip: 4.3, driftGrip: 1.65, steer: 3.1, driftSteer: 3.6 },
+  ice: { top: 46, power: 24, brake: 26, grip: 2.2, driftGrip: 1.25, steer: 2.6, driftSteer: 3.0 },
+};
 
 /**
  * Creates a car standing on the start line.
@@ -12,7 +17,7 @@ const MAX_OFF = 20;
  */
 export function newCar(track) {
   const at = placeOn(track, 0, 0);
-  return { x: at.x, z: at.z, y: at.y, heading: at.heading, vx: 0, vz: 0, i: 0, s: 0, lat: 0, slope: 0, steer: 0, speed: 0, slip: 0, off: false, lost: 0, frac: 0 };
+  return { x: at.x, z: at.z, y: at.y, heading: at.heading, vx: 0, vz: 0, i: 0, s: 0, lat: 0, slope: 0, steer: 0, speed: 0, slip: 0, off: false, lost: 0, frac: 0, straight: 0, boost: false };
 }
 
 /**
@@ -35,18 +40,26 @@ export function putBack(car, track) {
  * @param {object} track Track.
  * @param {{steer: number, brake: boolean}} input Steering from -1 (left) to 1 (right).
  * @param {number} dt Seconds.
+ * @param {string} [surface] Track surface: asphalt, dirt, or ice.
  */
-export function stepCar(car, track, input, dt) {
+export function stepCar(car, track, input, dt, surface = 'asphalt') {
+  const surf = SURFACES[surface] || SURFACES.asphalt;
   car.steer += (input.steer - car.steer) * Math.min(1, dt * 9);
   const fx = Math.cos(car.heading), fz = Math.sin(car.heading);
   let along = car.vx * fx + car.vz * fz, side = -car.vx * fz + car.vz * fx;
-  const power = 30 * (1 - Math.max(0, along) / TOP_SPEED);
-  along += (input.brake ? (along > 0 ? -44 : 0) : power) * dt - car.slope * 14 * dt;
+  const straightAhead = !car.off && !input.brake && Math.abs(car.steer) < 0.16 && track.k[car.i] < 0.022 && along > 26;
+  car.straight = straightAhead ? car.straight + dt : Math.max(0, car.straight - dt * 3);
+  car.boost = car.straight > 1.4;
+  const top = surf.top + (car.boost ? 7 : 0);
+  const accel = surf.power + (car.boost ? 6 : 0);
+  const power = accel * (1 - Math.max(0, along) / top);
+  along += (input.brake ? (along > 0 ? -surf.brake : 0) : power) * dt - car.slope * 14 * dt;
   if (input.brake && along < 0) along = 0;
   if (car.off && along > 15) along -= (along - 15) * 2.6 * dt;
+  if (track.chicane?.[car.i] && Math.abs(car.lat) > ROAD_HALF - 0.55) along *= Math.max(0.85, 1 - dt * 1.5);
   const drifting = input.brake && Math.abs(input.steer) > 0.2;
-  side *= Math.exp(-dt * (car.off ? 3 : drifting ? 2.4 : 7.5));
-  car.heading += car.steer * dt * (drifting ? 3.3 : 2.75) * Math.min(1, Math.abs(along) / 11) / (1 + Math.abs(along) / 160);
+  side *= Math.exp(-dt * (car.off ? 3 : drifting ? surf.driftGrip : surf.grip));
+  car.heading += car.steer * dt * (drifting ? surf.driftSteer : surf.steer) * Math.min(1, Math.abs(along) / 11) / (1 + Math.abs(along) / 160);
   car.vx = along * fx - side * fz;
   car.vz = along * fz + side * fx;
   car.x += car.vx * dt;

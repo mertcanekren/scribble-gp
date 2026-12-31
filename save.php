@@ -31,6 +31,10 @@ requireSameOriginJson();
 $body = json_decode((string) file_get_contents('php://input', false, null, 0, 2000), true);
 $track = is_array($body) ? ($body['track'] ?? null) : null;
 $nick = is_array($body) ? cleanNick($body['nick'] ?? '') : '';
+$title = is_array($body) ? cleanTitle($body['title'] ?? '') : '';
+$surface = is_array($body) ? cleanSurface($body['surface'] ?? 'asphalt') : 'asphalt';
+$lengthM = is_array($body) ? max(0, min(9999, (int) ($body['length_m'] ?? 0))) : 0;
+$bridgesCount = is_array($body) ? max(0, min(99, (int) ($body['bridges_count'] ?? 0))) : 0;
 $parsed = is_string($track) ? readTrack($track) : null;
 if ($parsed === null) {
     jsonAnswer(422, ['error' => 'Not a track']);
@@ -58,16 +62,20 @@ try {
     $lapsCount = $bestMs !== null ? 1 : 0;
 
     $insert = $pdo->prepare(
-        'INSERT INTO scribble_tracks (code, track_hash, track, creator_nick, best_ms, best_nick, best_track, laps_count, ip_hash)
-         VALUES (:code, :hash, :track, :creator_nick, :best_ms, :best_nick, :best_track, :laps_count, :ip)'
+        'INSERT INTO scribble_tracks (code, title, track_hash, track, surface, length_m, bridges_count, creator_nick, best_ms, best_nick, best_track, laps_count, ip_hash)
+         VALUES (:code, :title, :hash, :track, :surface, :length_m, :bridges_count, :creator_nick, :best_ms, :best_nick, :best_track, :laps_count, :ip)'
     );
     for ($try = 0; $try < 5; $try++) {
         $code = newCode();
         try {
             $insert->execute([
                 'code' => $code,
+                'title' => $title,
                 'hash' => $hash,
                 'track' => $track,
+                'surface' => $surface,
+                'length_m' => $lengthM,
+                'bridges_count' => $bridgesCount,
                 'creator_nick' => $nick,
                 'best_ms' => $bestMs,
                 'best_nick' => $bestNick,
@@ -90,6 +98,10 @@ try {
             }
             jsonAnswer(201, [
                 'code' => $code,
+                'title' => $title,
+                'surface' => $surface,
+                'length_m' => $lengthM,
+                'bridges_count' => $bridgesCount,
                 'best_ms' => $bestMs,
                 'best_nick' => $bestNick,
                 'laps_count' => $lapsCount,

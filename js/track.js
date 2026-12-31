@@ -180,7 +180,28 @@ export function buildTrack(control) {
     const a = pts[(i + n - 1) % n], b = pts[(i + 1) % n], d = dist(a, b) || 1;
     return [(b[0] - a[0]) / d, (b[1] - a[1]) / d];
   });
-  return { n, step, length, p: pts, t, h, k: turn(k), bridges: crossed.length };
+  const kTurned = turn(k);
+  const sk = pts.map((q, i) => {
+    const a = pts[(i + n - 3) % n], c = pts[(i + 3) % n];
+    const cross = (q[0] - a[0]) * (c[1] - q[1]) - (q[1] - a[1]) * (c[0] - q[0]);
+    return (cross >= 0 ? 1 : -1) * kTurned[i];
+  });
+  const chicane = new Uint8Array(n);
+  let chicanes = 0;
+  for (let i = 0; i < n; i++) {
+    if (Math.abs(sk[i]) < 0.036 || h[i] >= 0.6) continue;
+    for (let d = 6; d <= 20; d++) {
+      const j = (i + d) % n;
+      if (h[j] >= 0.6) break;
+      if (sk[i] * sk[j] < 0 && Math.abs(sk[j]) >= 0.036) {
+        if (!chicane[i]) chicanes++;
+        for (let m = 0; m <= d; m++) chicane[(i + m) % n] = 1;
+        i += d;
+        break;
+      }
+    }
+  }
+  return { n, step, length, p: pts, t, h, k: kTurned, bridges: crossed.length, chicane, chicanes };
 }
 
 /**

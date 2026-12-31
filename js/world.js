@@ -387,8 +387,9 @@ export class World {
    *
    * @author Mertcan Ekren
    * @param {object} track Track from buildTrack.
+   * @param {string} [surface] Track surface: asphalt, dirt, or ice.
    */
-  setTrack(track) {
+  setTrack(track, surface = 'asphalt') {
     this.clearTrack();
     const group = new THREE.Group(), { n, p, t, h, k, step, length } = track;
     this.lapLength = length;
@@ -409,7 +410,7 @@ export class World {
       return mesh;
     };
     const lanes = [-R, -R * 0.75, -R * 0.5, -R * 0.25, 0, R * 0.25, R * 0.5, R * 0.75, R].map((l) => [l, 0]);
-    ribbon(() => lanes, (i, lat) => [lat, i * step], () => true, this.roadMaterial(length));
+    ribbon(() => lanes, (i, lat) => [lat, i * step], () => true, this.roadMaterial(length, surface));
     const raised = (i) => h[i] > 0.12 || h[(i + 1) % n] > 0.12;
     for (const s of [-1, 1]) {
       ribbon(() => [[s * R, 0], [s * R, -0.34]], (i) => [i * step, 0], (i) => !raised(i), paper('#efe8d6', { side: THREE.DoubleSide }));
@@ -420,16 +421,17 @@ export class World {
 
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = V(0, 1, 0), kerbs = [];
     for (let i = 0; i < n; i++) {
+      const isChicane = Boolean(track.chicane?.[i]);
       const sharp = Math.max(k[i], k[(i + 5) % n], k[(i + n - 5) % n]) > 1 / 36;
-      if (sharp && h[i] < 0.7) for (const s of [-1, 1]) kerbs.push([i, s]);
+      if ((sharp || isChicane) && h[i] < 0.7) for (const s of [-1, 1]) kerbs.push([i, s, isChicane]);
     }
     const kerb = new THREE.InstancedMesh(new THREE.RoundedBoxGeometry(step * 1.02, 0.3, 1.05, 2, 0.09), paper('#ffffff'), Math.max(1, kerbs.length));
     kerb.count = kerbs.length;
-    kerbs.forEach(([i, s], o) => {
-      const [x, y, z] = at(i, s * (R - 0.1));
+    kerbs.forEach(([i, s, isChicane], o) => {
+      const [x, y, z] = at(i, s * (R - (isChicane ? 0.25 : 0.1)));
       q.setFromAxisAngle(up, -Math.atan2(t[i][1], t[i][0]));
-      kerb.setMatrixAt(o, m.compose(V(x, y - 0.02, z), q, V(1 + s * k[i] * 0.4, 1, 1)));
-      kerb.setColorAt(o, new THREE.Color(Math.floor(i / 2) % 2 ? '#c22a20' : '#f5eedd'));
+      kerb.setMatrixAt(o, m.compose(V(x, y - 0.02, z), q, V(1 + s * k[i] * 0.4, isChicane ? 1.25 : 1, isChicane ? 1.22 : 1)));
+      kerb.setColorAt(o, new THREE.Color(Math.floor(i / 2) % 2 ? (isChicane ? '#e04f16' : '#c22a20') : '#f5eedd'));
     });
     kerb.castShadow = kerb.receiveShadow = true;
     group.add(kerb);
@@ -449,14 +451,24 @@ export class World {
   }
 
   /**
-   * Creates the road surface: dark construction paper with chalk lines.
+   * Creates the road surface for asphalt, dirt, or ice.
    *
    * @author Mertcan Ekren
    * @param {number} length Track length.
+   * @param {string} [surface] Surface key.
    * @returns {THREE.MeshStandardMaterial} Material.
    */
-  roadMaterial(length) {
-    const mat = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.9, envMapIntensity: 0.55, side: THREE.DoubleSide });
+  roadMaterial(length, surface = 'asphalt') {
+    const isDirt = surface === 'dirt';
+    const isIce = surface === 'ice';
+    const baseVec = isDirt ? 'vec3(0.35,0.20,0.10)' : isIce ? 'vec3(0.46,0.68,0.84)' : 'vec3(0.052,0.058,0.082)';
+    const edgeVec = isDirt ? 'vec3(0.92,0.86,0.74)' : isIce ? 'vec3(0.92,0.97,1.0)' : 'vec3(0.86,0.83,0.75)';
+    const mat = new THREE.MeshStandardMaterial({
+      color: '#ffffff',
+      roughness: isDirt ? 0.97 : isIce ? 0.24 : 0.9,
+      envMapIntensity: isIce ? 1.15 : 0.55,
+      side: THREE.DoubleSide,
+    });
     const dash = length / Math.round(length / 9);
     mat.onBeforeCompile = (s) => {
       s.uniforms.uDash = { value: dash };
@@ -467,18 +479,19 @@ export class World {
           float lat = vRoad.x, d = vRoad.y, aa = fwidth(lat)+0.004, near = smoothstep(0.12,0.02,fwidth(lat));
           vec2 q = vec2(lat+9.0, mod(d,48.0)); // Short coordinates keep the noise sharp on long tracks.
           float soft = fbm(q*0.7), grain = fbm(q*vec2(9.0,8.0)), hair = vnoise(q*vec2(26.0,5.0))*vnoise(q*vec2(6.0,24.0)+4.0);
-          vec3 c = vec3(0.052,0.058,0.082)*(0.8+0.5*soft)*(0.8+0.42*grain);
+          vec3 c = ${baseVec}*(0.8+0.5*soft)*(0.8+0.42*grain);
           c += near*vec3(0.035,0.036,0.042)*smoothstep(0.45,0.8,hair);
           c *= 1.0-0.3*smoothstep(0.9,0.0,abs(abs(lat+0.7*sin(d*0.02))-0.95));
           float chalk = smoothstep(0.22,0.62,fbm(q*vec2(11.0,4.5)))*0.5+0.5, wob = 0.05*(vnoise(vec2(d*0.35,lat>0.0?3.0:8.0))-0.5);
           float edge = smoothstep(0.13+aa,0.13,abs(abs(lat)-${(R - 0.78).toFixed(2)}+wob));
           float cell = abs(fract(d/uDash)-0.5)*uDash, mid = smoothstep(0.13+aa,0.13,abs(lat+wob))*smoothstep(1.9+aa*2.0,1.9,cell);
-          c = mix(c, vec3(0.86,0.83,0.75), max(edge,mid)*chalk);
+          c = mix(c, ${edgeVec}, max(edge,mid)*chalk);
           float s0 = d > uLen*0.5 ? d-uLen : d; vec2 sq = vec2(floor((lat+${R.toFixed(1)})/1.1), floor((s0+1.65)/1.1));
           c = mix(c, mix(vec3(0.035,0.04,0.06), vec3(0.88,0.85,0.77), mod(sq.x+sq.y,2.0))*(0.85+0.25*grain), step(abs(s0),1.65));
           diffuseColor.rgb = c;`)
         .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = bumpNormal(normal, -vViewPosition, (grain*0.05+hair*0.05)*near);');
     };
+    mat.customProgramCacheKey = () => `gp-road-${surface}`;
     return mat;
   }
 
@@ -836,7 +849,7 @@ export class World {
       this.camera.up.set(0, 1, 0);
       this.lightAt(car.x + fx * 30, car.z + fz * 30, 80);
     }
-    this.camera.fov = damp(this.camera.fov, 50 + Math.max(0, car.speed) * 0.34 * e, 5, dt);
+    this.camera.fov = damp(this.camera.fov, 50 + Math.max(0, car.speed) * 0.34 * e + (car.boost ? 4.5 * e : 0), 5, dt);
     this.camera.updateProjectionMatrix();
     this.camera.lookAt(this.look);
     Object.assign(this.lens.uniforms.uFocus, { value: 0.42 });

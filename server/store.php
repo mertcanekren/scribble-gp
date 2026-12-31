@@ -202,6 +202,36 @@ function sameControl(array $a, array $b): bool
 }
 
 /**
+ * Validates a track surface type.
+ *
+ * @author Mertcan Ekren <mertcanekren@gmail.com>
+ * @param mixed $raw Raw surface value.
+ * @return string One of asphalt, dirt, or ice.
+ */
+function cleanSurface($raw): string
+{
+    return in_array($raw, ['asphalt', 'dirt', 'ice'], true) ? $raw : 'asphalt';
+}
+
+/**
+ * Validates and normalizes an optional track title (up to 32 characters).
+ *
+ * @author Mertcan Ekren <mertcanekren@gmail.com>
+ * @param mixed $raw Raw title value.
+ * @return string Clean title or empty string.
+ */
+function cleanTitle($raw): string
+{
+    if (!is_string($raw)) {
+        return '';
+    }
+    $clean = trim((string) preg_replace('/\s+/u', ' ', $raw));
+    $clean = (string) preg_replace('/[^\p{L}\p{N} _.\-!]/u', '', $clean);
+    $clean = trim($clean);
+    return function_exists('mb_substr') ? mb_substr($clean, 0, 32, 'UTF-8') : substr($clean, 0, 32);
+}
+
+/**
  * Fetches full metadata for a track by short code.
  *
  * @author Mertcan Ekren <mertcanekren@gmail.com>
@@ -212,13 +242,64 @@ function sameControl(array $a, array $b): bool
 function findTrackRow(PDO $pdo, string $code): ?array
 {
     $stmt = $pdo->prepare(
-        'SELECT code, track, creator_nick, best_ms, best_nick, best_track, laps_count, created_at
+        'SELECT code, title, track, surface, length_m, bridges_count, creator_nick, best_ms, best_nick, best_track, laps_count, created_at
          FROM scribble_tracks
          WHERE code = :code'
     );
     $stmt->execute(['code' => $code]);
     $row = $stmt->fetch();
     return $row === false ? null : $row;
+}
+
+/**
+ * Returns today's Daily Challenge track, picking and storing one deterministically if unset.
+ *
+ * @author Mertcan Ekren <mertcanekren@gmail.com>
+ * @param PDO $pdo Database connection.
+ * @return array<string, mixed>|null Daily track summary or null when no tracks exist.
+ */
+function fetchDailyTrack(PDO $pdo): ?array
+{
+    $today = gmdate('Y-m-d');
+    $sql = 'SELECT t.code, t.title, t.surface, t.length_m, t.bridges_count, t.creator_nick, t.best_ms, t.best_nick, t.laps_count, t.created_at
+            FROM scribble_daily d
+            JOIN scribble_tracks t ON t.code = d.track_code
+            WHERE d.day_date = :day';
+    $stmt = $pdo->prepare($sql);
+    $stmt->execute(['day' => $today]);
+    $row = $stmt->fetch();
+
+    if ($row === false) {
+        $codes = $pdo->query('SELECT code FROM scribble_tracks WHERE laps_count >= 1 ORDER BY created_at ASC')->fetchAll(PDO::FETCH_COLUMN);
+        if (!$codes) {
+            $codes = $pdo->query('SELECT code FROM scribble_tracks ORDER BY created_at ASC')->fetchAll(PDO::FETCH_COLUMN);
+        }
+        if (!$codes) {
+            return null;
+        }
+        $pick = (string) $codes[abs(crc32($today)) % count($codes)];
+        $ins = $pdo->prepare('INSERT IGNORE INTO scribble_daily (day_date, track_code) VALUES (:day, :code)');
+        $ins->execute(['day' => $today, 'code' => $pick]);
+        $stmt->execute(['day' => $today]);
+        $row = $stmt->fetch();
+        if ($row === false) {
+            return null;
+        }
+    }
+
+    return [
+        'date' => $today,
+        'code' => (string) $row['code'],
+        'title' => (string) $row['title'],
+        'surface' => cleanSurface($row['surface'] ?? 'asphalt'),
+        'length_m' => (int) $row['length_m'],
+        'bridges_count' => (int) $row['bridges_count'],
+        'creator_nick' => (string) $row['creator_nick'],
+        'best_ms' => $row['best_ms'] !== null ? (int) $row['best_ms'] : null,
+        'best_nick' => (string) $row['best_nick'],
+        'laps_count' => (int) $row['laps_count'],
+        'created_at' => (string) $row['created_at'],
+    ];
 }
 
 /**

@@ -59,7 +59,11 @@ try {
         }
         jsonAnswer(200, [
             'code' => (string) $row['code'],
+            'title' => (string) $row['title'],
             'track' => (string) ($row['best_track'] ?: $row['track']),
+            'surface' => cleanSurface($row['surface'] ?? 'asphalt'),
+            'length_m' => (int) $row['length_m'],
+            'bridges_count' => (int) $row['bridges_count'],
             'creator_nick' => (string) $row['creator_nick'],
             'best_ms' => $row['best_ms'] !== null ? (int) $row['best_ms'] : null,
             'best_nick' => (string) $row['best_nick'],
@@ -75,7 +79,7 @@ try {
     $offset = isset($_GET['offset']) ? max(0, (int) $_GET['offset']) : 0;
 
     $stmt = $pdo->prepare(
-        "SELECT code, creator_nick, best_ms, best_nick, laps_count, created_at
+        "SELECT code, title, surface, length_m, bridges_count, creator_nick, best_ms, best_nick, laps_count, created_at
          FROM scribble_tracks
          ORDER BY $order
          LIMIT :limit OFFSET :offset"
@@ -89,6 +93,10 @@ try {
     foreach ($rows as $row) {
         $tracks[] = [
             'code' => (string) $row['code'],
+            'title' => (string) $row['title'],
+            'surface' => cleanSurface($row['surface'] ?? 'asphalt'),
+            'length_m' => (int) $row['length_m'],
+            'bridges_count' => (int) $row['bridges_count'],
             'creator_nick' => (string) $row['creator_nick'],
             'best_ms' => $row['best_ms'] !== null ? (int) $row['best_ms'] : null,
             'best_nick' => (string) $row['best_nick'],
@@ -98,7 +106,7 @@ try {
     }
 
     $total = (int) $pdo->query('SELECT COUNT(*) FROM scribble_tracks')->fetchColumn();
-    jsonAnswer(200, ['tracks' => $tracks, 'total' => $total]);
+    jsonAnswer(200, ['tracks' => $tracks, 'total' => $total, 'daily' => fetchDailyTrack($pdo)]);
 } catch (Throwable $e) {
     error_log('scribble-gp tracks: ' . $e->getMessage());
     jsonAnswer(503, ['error' => 'Tracks are not available']);

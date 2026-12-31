@@ -29,10 +29,17 @@ if ($code !== '') {
     $tags = ['name="scribble-track"' => $track ? (string) $text : '-'];
     if ($track && $row) {
         $holder = (string) ($row['best_nick'] !== '' ? $row['best_nick'] : $row['creator_nick']);
+        $trackTitle = (string) ($row['title'] ?? '');
+        $surface = cleanSurface($row['surface'] ?? 'asphalt');
+        $prefix = $trackTitle !== '' ? ($trackTitle . ' — ') : '';
         $title = $track['ms']
-            ? ('Beat ' . lapTime($track['ms']) . ($holder !== '' ? ' by ' . $holder : '') . ' on this track')
-            : 'Race on this hand-drawn track';
+            ? ($prefix . 'Beat ' . lapTime($track['ms']) . ($holder !== '' ? ' by ' . $holder : '') . ' on this track')
+            : ($prefix . 'Race on this hand-drawn track');
         $tags['name="scribble-code"'] = $code;
+        $tags['name="scribble-surface"'] = $surface;
+        if ($trackTitle !== '') {
+            $tags['name="scribble-title"'] = $trackTitle;
+        }
         if ($holder !== '') {
             $tags['name="scribble-holder"'] = $holder;
         }

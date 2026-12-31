@@ -93,35 +93,51 @@ export class Sound {
    * @author Mertcan Ekren <mertcanekren@gmail.com>
    * @param {number} speed Forward speed, 0 is idle.
    * @param {boolean} running Whether vehicle audio should be audible.
-   * @param {{slip?: number, off?: boolean}} [extra] Lateral slip and off-road state.
+   * @param {{slip?: number, off?: boolean, surface?: string, boost?: boolean}} [extra] Lateral slip, off-road, surface and boost state.
    */
   engine(speed, running, extra = {}) {
     if (!this.on || !this.ctx) return;
     const now = this.ctx.currentTime;
     const s = Math.max(0, speed);
+    const boost = Boolean(extra.boost);
+    const surface = extra.surface || 'asphalt';
     let gear = 0;
     while (gear < 3 && s >= GEARS[gear + 1]) gear++;
     const lo = GEARS[gear];
     const hi = GEARS[gear + 1];
     const rpm = Math.min(1, Math.max(0, (s - lo) / (hi - lo)));
-    const freq = 60 + gear * 16 + rpm * 105;
+    const freq = 60 + gear * 16 + rpm * 105 + (boost ? 18 : 0);
 
     this.osc.frequency.setTargetAtTime(freq, now, 0.04);
     this.sub.frequency.setTargetAtTime(freq * 0.5, now, 0.04);
-    this.filter.frequency.setTargetAtTime(240 + s * 28 + rpm * 420, now, 0.05);
+    this.filter.frequency.setTargetAtTime(240 + s * 28 + rpm * 420 + (boost ? 350 : 0), now, 0.05);
     this.gain.gain.setTargetAtTime(running ? (s < 1 ? 0.04 : 0.068) : 0, now, 0.08);
 
     const slip = Math.abs(extra.slip || 0);
     const off = Boolean(extra.off);
+    this.skidFilter.frequency.setTargetAtTime(surface === 'ice' ? 2300 : 1650, now, 0.06);
     const skidTarget = running && !off && s > 8 && slip > 3.5
-      ? Math.min(1, (slip - 3.5) / 8) * 0.055
+      ? Math.min(1, (slip - 3.5) / 8) * (surface === 'ice' ? 0.042 : 0.055)
       : 0;
+    const dirtOnRoad = running && !off && surface === 'dirt' && s > 4 ? Math.min(1, s / 35) * 0.032 : 0;
     const rumbleTarget = running && off && s > 3
       ? Math.min(1, s / 20) * 0.08
-      : 0;
+      : dirtOnRoad;
 
     this.skidGain.gain.setTargetAtTime(skidTarget, now, 0.04);
     this.rumbleGain.gain.setTargetAtTime(rumbleTarget, now, 0.05);
+  }
+
+  /**
+   * Plays a crisp sector split chime.
+   *
+   * @author Mertcan Ekren <mertcanekren@gmail.com>
+   * @param {'purple'|'green'|'yellow'} color Sector status.
+   */
+  sector(color) {
+    if (!this.on || !this.ctx) return;
+    const pitch = color === 'purple' ? 1046.5 : color === 'green' ? 784 : 494;
+    this.tone(pitch, 'triangle', 0.14, 0.055, 0);
   }
 
   /**

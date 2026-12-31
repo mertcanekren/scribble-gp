@@ -9,16 +9,16 @@
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="icon" href="favicon-32x32.png" sizes="32x32" type="image/png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png" sizes="180x180">
-<link rel="stylesheet" href="style.css?v=a24feaa2">
+<link rel="stylesheet" href="style.css?v=d65b92f9">
 <script type="importmap">
 {
   "imports": {
-    "./js/app.js": "./js/app.js?v=cf99c64c",
-    "./js/car.js": "./js/car.js?v=12f757f6",
-    "./js/sound.js": "./js/sound.js?v=8480f415",
+    "./js/app.js": "./js/app.js?v=2c8c5b2f",
+    "./js/car.js": "./js/car.js?v=c97772d1",
+    "./js/sound.js": "./js/sound.js?v=ae2bafdb",
     "./js/toys.js": "./js/toys.js?v=142307db",
-    "./js/track.js": "./js/track.js?v=581d7c1b",
-    "./js/world.js": "./js/world.js?v=91aab7da",
+    "./js/track.js": "./js/track.js?v=33be777f",
+    "./js/world.js": "./js/world.js?v=e1f6becb",
     "./vendor/three.min.js": "./vendor/three.min.js?v=b4d33b0f"
   }
 }
@@ -41,14 +41,29 @@
   <p id="intro-text" role="status">Draw a loop in one stroke.</p>
 </section>
 
+<div id="draw-bar" class="draw-bar">
+  <div class="draw-bar__surfaces" role="radiogroup" aria-label="Road surface">
+    <button type="button" class="surface-btn is-active" data-surface="asphalt" aria-checked="true" role="radio"><span class="surface-dot surface-dot--asphalt"></span>Asphalt</button>
+    <button type="button" class="surface-btn" data-surface="dirt" aria-checked="false" role="radio"><span class="surface-dot surface-dot--dirt"></span>Dirt</button>
+    <button type="button" class="surface-btn" data-surface="ice" aria-checked="false" role="radio"><span class="surface-dot surface-dot--ice"></span>Ice</button>
+  </div>
+  <input id="track-title" type="text" maxlength="32" placeholder="Track name (optional)" aria-label="Track name">
+</div>
+
 <section id="hud" class="hud" hidden>
   <p id="clock" class="hud__clock">0:00.00</p>
   <p id="gap" class="hud__gap"></p>
+  <div id="sectors" class="hud__sectors" hidden>
+    <span id="sec-0" class="sector">S1</span>
+    <span id="sec-1" class="sector">S2</span>
+    <span id="sec-2" class="sector">S3</span>
+  </div>
 </section>
 <div id="speedo" class="speedo" hidden aria-hidden="true">
   <div class="speedo__top">
     <span id="speed-val" class="speedo__val">0</span>
     <span class="speedo__unit">km/h</span>
+    <span id="speed-drs" class="speedo__drs" hidden>DRS</span>
     <span id="speed-gear" class="speedo__gear">G1</span>
   </div>
   <div class="speedo__bar"><span id="speed-fill" class="speedo__fill"></span></div>
@@ -94,6 +109,7 @@
       <button type="button" data-sort="players" role="tab" aria-selected="false">Rankings</button>
     </div>
     <p id="gallery-status" class="modal__status" hidden></p>
+    <div id="gallery-daily" class="daily" hidden></div>
     <div id="gallery-grid" class="gallery__grid"></div>
     <div id="gallery-players" class="players" hidden></div>
   </div>
@@ -117,6 +133,6 @@
   </div>
 </div>
 
-<script type="module" src="js/app.js?v=cf99c64c"></script>
+<script type="module" src="js/app.js?v=2c8c5b2f"></script>
 </body>
 </html>
