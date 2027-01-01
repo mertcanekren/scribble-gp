@@ -3,9 +3,9 @@ import { ROAD_HALF, clamp, placeOn } from './track.js';
 const TOP_SPEED = 47;
 const MAX_OFF = 20;
 const SURFACES = {
-  asphalt: { top: TOP_SPEED, power: 30, brake: 44, grip: 7.5, driftGrip: 2.4, steer: 2.75, driftSteer: 3.3 },
-  dirt: { top: 44, power: 29, brake: 38, grip: 4.3, driftGrip: 1.65, steer: 3.1, driftSteer: 3.6 },
-  ice: { top: 46, power: 24, brake: 26, grip: 2.2, driftGrip: 1.25, steer: 2.6, driftSteer: 3.0 },
+  asphalt: { top: TOP_SPEED, power: 24, brake: 36, grip: 4.8, driftGrip: 2.1, steer: 2.75, driftSteer: 3.3 },
+  dirt: { top: 44, power: 23, brake: 32, grip: 3.1, driftGrip: 1.5, steer: 3.1, driftSteer: 3.6 },
+  ice: { top: 46, power: 20, brake: 22, grip: 1.7, driftGrip: 1.15, steer: 2.6, driftSteer: 3.0 },
 };
 
 /**
@@ -17,7 +17,7 @@ const SURFACES = {
  */
 export function newCar(track) {
   const at = placeOn(track, 0, 0);
-  return { x: at.x, z: at.z, y: at.y, heading: at.heading, vx: 0, vz: 0, i: 0, s: 0, lat: 0, slope: 0, steer: 0, speed: 0, slip: 0, off: false, lost: 0, frac: 0, straight: 0, boost: false, drift: 0 };
+  return { x: at.x, z: at.z, y: at.y, heading: at.heading, vx: 0, vz: 0, i: 0, s: 0, lat: 0, slope: 0, steer: 0, speed: 0, slip: 0, off: false, lost: 0, frac: 0, straight: 0, boost: false, drift: 0, apex: 0, exitBoost: 0 };
 }
 
 /**
@@ -29,7 +29,7 @@ export function newCar(track) {
  */
 export function putBack(car, track) {
   const at = placeOn(track, car.s, 0);
-  Object.assign(car, { x: at.x, z: at.z, heading: at.heading, vx: Math.cos(at.heading) * 8, vz: Math.sin(at.heading) * 8, lat: 0, lost: 0, drift: 0 });
+  Object.assign(car, { x: at.x, z: at.z, heading: at.heading, vx: Math.cos(at.heading) * 8, vz: Math.sin(at.heading) * 8, lat: 0, lost: 0, drift: 0, apex: 0, exitBoost: 0 });
 }
 
 /**
@@ -49,11 +49,32 @@ export function stepCar(car, track, input, dt, surface = 'asphalt') {
   const curvedSteer = Math.sign(car.steer) * (Math.abs(car.steer) * 0.68 + car.steer * car.steer * 0.32);
   const fx = Math.cos(car.heading), fz = Math.sin(car.heading);
   let along = car.vx * fx + car.vz * fz, side = -car.vx * fz + car.vz * fx;
+  const signedK = track.sk ? track.sk[car.i] : 0;
+  if (!car.off && Math.abs(signedK) > 0.024 && along > 14) {
+    if (car.lat * Math.sign(signedK) > ROAD_HALF * 0.42) {
+      car.apex = Math.min(1, car.apex + dt * 2.8);
+    } else {
+      car.apex = Math.max(0, car.apex - dt * 0.9);
+    }
+  } else if (!car.off && !input.brake && Math.abs(signedK) <= 0.022) {
+    if (car.apex > 0.25) {
+      car.exitBoost = Math.max(car.exitBoost, Math.min(0.95, car.apex * 0.95));
+      car.apex = 0;
+    } else {
+      car.apex = Math.max(0, car.apex - dt * 2);
+    }
+  }
+  if (car.off || input.brake) {
+    car.exitBoost = 0;
+  } else if (car.exitBoost > 0) {
+    car.exitBoost = Math.max(0, car.exitBoost - dt);
+  }
+  const exitActive = car.exitBoost > 0;
   const straightAhead = !car.off && !input.brake && Math.abs(car.steer) < 0.16 && track.k[car.i] < 0.022 && along > 26;
   car.straight = straightAhead ? car.straight + dt : Math.max(0, car.straight - dt * 3);
   car.boost = car.straight > 1.4;
-  const top = surf.top + (car.boost ? 7 : 0);
-  const accel = surf.power + (car.boost ? 6 : 0);
+  const top = surf.top + (car.boost ? 7 : exitActive ? 3 : 0);
+  const accel = surf.power + (car.boost ? 6 : 0) + (exitActive ? 10 : 0);
   const power = accel * (1 - Math.max(0, along) / top);
   along += (input.brake ? (along > 0 ? -surf.brake : 0) : power) * dt - car.slope * 14 * dt;
   if (input.brake && along < 0) along = 0;
@@ -66,8 +87,13 @@ export function stepCar(car, track, input, dt, surface = 'asphalt') {
     if (!keepDrift) car.drift = 0;
   }
   const drifting = car.drift !== 0 || (input.brake && Math.abs(input.steer) > 0.2);
+  const totalBefore = Math.hypot(along, side);
   side *= Math.exp(-dt * (car.off ? 3 : drifting ? surf.driftGrip : surf.grip));
-  car.heading += curvedSteer * dt * (drifting ? surf.driftSteer : surf.steer) * Math.min(1, Math.abs(along) / 10) / (1 + Math.abs(along) / 115);
+  if (!car.off && !input.brake && along > 0) {
+    const lost = Math.max(0, totalBefore - Math.hypot(along, side));
+    along += lost * (drifting ? 0.45 : 0.58);
+  }
+  car.heading += curvedSteer * dt * (drifting ? surf.driftSteer : surf.steer) * Math.min(1, Math.abs(along) / 10) / (1 + Math.abs(along) / 88);
   car.vx = along * fx - side * fz;
   car.vz = along * fz + side * fx;
   car.x += car.vx * dt;

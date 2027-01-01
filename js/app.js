@@ -967,10 +967,19 @@ function frame(dt) {
       const pct = Math.min(100, (spd / 54) * 100);
       if (kmh !== lastKmh) { lastKmh = kmh; $('speed-val').textContent = kmh; }
       if (gear !== lastGear) { lastGear = gear; $('speed-gear').textContent = gear; }
-      $('speed-drs').hidden = !car.boost;
+      const drsEl = $('speed-drs');
+      const exitActive = car.exitBoost > 0;
+      drsEl.hidden = !car.boost && !exitActive;
+      if (car.boost) {
+        drsEl.textContent = 'DRS';
+        drsEl.className = 'speedo__drs';
+      } else if (exitActive) {
+        drsEl.textContent = 'APEX';
+        drsEl.className = 'speedo__drs is-apex';
+      }
       const fill = $('speed-fill');
       fill.style.width = pct.toFixed(1) + '%';
-      fill.classList.toggle('is-fast', pct > 80 || Boolean(car.boost));
+      fill.classList.toggle('is-fast', pct > 80 || Boolean(car.boost) || exitActive);
     }
     if (mode === 'race') {
       const c = clock(ms);
@@ -979,7 +988,7 @@ function frame(dt) {
       if (modeTime > 5) $('keys').hidden = true;
     }
   }
-  sound.engine(car ? Math.max(0, car.speed) : 0, mode === 'race' || mode === 'count', car ? { slip: car.slip, off: car.off, surface: currentSurface, boost: car.boost } : undefined);
+  sound.engine(car ? Math.max(0, car.speed) : 0, mode === 'race' || mode === 'count', car ? { slip: car.slip, off: car.off, surface: currentSurface, boost: car.boost, exitBoost: car.exitBoost > 0 } : undefined);
   world.render(dt);
 }
 

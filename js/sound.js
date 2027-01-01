@@ -100,17 +100,18 @@ export class Sound {
     const now = this.ctx.currentTime;
     const s = Math.max(0, speed);
     const boost = Boolean(extra.boost);
+    const exitBoost = Boolean(extra.exitBoost);
     const surface = extra.surface || 'asphalt';
     let gear = 0;
     while (gear < 3 && s >= GEARS[gear + 1]) gear++;
     const lo = GEARS[gear];
     const hi = GEARS[gear + 1];
     const rpm = Math.min(1, Math.max(0, (s - lo) / (hi - lo)));
-    const freq = 60 + gear * 16 + rpm * 105 + (boost ? 18 : 0);
+    const freq = 60 + gear * 16 + rpm * 105 + (boost ? 18 : exitBoost ? 10 : 0);
 
     this.osc.frequency.setTargetAtTime(freq, now, 0.04);
     this.sub.frequency.setTargetAtTime(freq * 0.5, now, 0.04);
-    this.filter.frequency.setTargetAtTime(240 + s * 28 + rpm * 420 + (boost ? 350 : 0), now, 0.05);
+    this.filter.frequency.setTargetAtTime(240 + s * 28 + rpm * 420 + (boost ? 350 : exitBoost ? 200 : 0), now, 0.05);
     this.gain.gain.setTargetAtTime(running ? (s < 1 ? 0.04 : 0.068) : 0, now, 0.08);
 
     const slip = Math.abs(extra.slip || 0);

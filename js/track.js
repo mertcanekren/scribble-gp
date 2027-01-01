@@ -201,7 +201,7 @@ export function buildTrack(control) {
       }
     }
   }
-  return { n, step, length, p: pts, t, h, k: kTurned, bridges: crossed.length, chicane, chicanes };
+  return { n, step, length, p: pts, t, h, k: kTurned, sk, bridges: crossed.length, chicane, chicanes };
 }
 
 /**
