@@ -844,8 +844,8 @@ export class World {
       this.camera.up.set(0, e, -1 + e).normalize();
       this.lightAt(car.x * e, car.z * e, lerp(230, 80, e));
     } else {
-      this.camera.position.lerp(want, 1 - Math.exp(-dt * 10));
-      this.look.lerp(ahead, 1 - Math.exp(-dt * 12));
+      this.camera.position.lerp(want, 1 - Math.exp(-dt * 8));
+      this.look.lerp(ahead, 1 - Math.exp(-dt * 9.5));
       this.camera.up.set(0, 1, 0);
       this.lightAt(car.x + fx * 30, car.z + fz * 30, 80);
     }

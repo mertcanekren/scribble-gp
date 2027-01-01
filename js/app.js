@@ -366,7 +366,7 @@ function startRace() {
   spare = 0;
   world.setRise(1);
   world.showCars(true, Boolean(opponent()));
-  $('keys').textContent = TOUCH ? 'Hold left or right to steer. Both to brake.' : '← → steer   ↓ brake and drift   R restart';
+  $('keys').textContent = TOUCH ? 'Hold left or right to steer. Both to brake.' : '← → steer   ↓ / Space tap to drift   R restart';
   $('clock').textContent = lastClock = clock(0);
   $('gap').textContent = lastGap = '';
   lastKmh = '';
@@ -953,7 +953,7 @@ function frame(dt) {
       else if (lap.ticks * TICK > 590) startRace();
     }
     world.chase(car, 1, dt);
-    if (car.off && car.speed > 6 || Math.abs(car.slip) > 5) world.kick(car);
+    if ((car.off && car.speed > 6) || Math.abs(car.slip) > 5 || (car.drift !== 0 && car.speed > 14)) world.kick(car);
   }
   if (mode === 'done') world.orbit(modeTime, dt);
   if (car && track) {

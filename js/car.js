@@ -17,7 +17,7 @@ const SURFACES = {
  */
 export function newCar(track) {
   const at = placeOn(track, 0, 0);
-  return { x: at.x, z: at.z, y: at.y, heading: at.heading, vx: 0, vz: 0, i: 0, s: 0, lat: 0, slope: 0, steer: 0, speed: 0, slip: 0, off: false, lost: 0, frac: 0, straight: 0, boost: false };
+  return { x: at.x, z: at.z, y: at.y, heading: at.heading, vx: 0, vz: 0, i: 0, s: 0, lat: 0, slope: 0, steer: 0, speed: 0, slip: 0, off: false, lost: 0, frac: 0, straight: 0, boost: false, drift: 0 };
 }
 
 /**
@@ -29,7 +29,7 @@ export function newCar(track) {
  */
 export function putBack(car, track) {
   const at = placeOn(track, car.s, 0);
-  Object.assign(car, { x: at.x, z: at.z, heading: at.heading, vx: Math.cos(at.heading) * 8, vz: Math.sin(at.heading) * 8, lat: 0, lost: 0 });
+  Object.assign(car, { x: at.x, z: at.z, heading: at.heading, vx: Math.cos(at.heading) * 8, vz: Math.sin(at.heading) * 8, lat: 0, lost: 0, drift: 0 });
 }
 
 /**
@@ -44,7 +44,9 @@ export function putBack(car, track) {
  */
 export function stepCar(car, track, input, dt, surface = 'asphalt') {
   const surf = SURFACES[surface] || SURFACES.asphalt;
-  car.steer += (input.steer - car.steer) * Math.min(1, dt * 9);
+  const steerRate = input.steer === 0 ? 16 : (input.steer * car.steer < 0 ? 18 : 6.5);
+  car.steer += (input.steer - car.steer) * Math.min(1, dt * steerRate);
+  const curvedSteer = Math.sign(car.steer) * (Math.abs(car.steer) * 0.68 + car.steer * car.steer * 0.32);
   const fx = Math.cos(car.heading), fz = Math.sin(car.heading);
   let along = car.vx * fx + car.vz * fz, side = -car.vx * fz + car.vz * fx;
   const straightAhead = !car.off && !input.brake && Math.abs(car.steer) < 0.16 && track.k[car.i] < 0.022 && along > 26;
@@ -57,9 +59,15 @@ export function stepCar(car, track, input, dt, surface = 'asphalt') {
   if (input.brake && along < 0) along = 0;
   if (car.off && along > 15) along -= (along - 15) * 2.6 * dt;
   if (track.chicane?.[car.i] && Math.abs(car.lat) > ROAD_HALF - 0.55) along *= Math.max(0.85, 1 - dt * 1.5);
-  const drifting = input.brake && Math.abs(input.steer) > 0.2;
+  if (!car.off && along > 22 && input.brake && Math.abs(car.steer) > 0.25) {
+    car.drift = Math.sign(car.steer);
+  } else if (car.drift !== 0) {
+    const keepDrift = !car.off && along > 18 && (input.steer * car.drift > 0 || (input.steer === 0 && Math.abs(car.slip) > 2.2));
+    if (!keepDrift) car.drift = 0;
+  }
+  const drifting = car.drift !== 0 || (input.brake && Math.abs(input.steer) > 0.2);
   side *= Math.exp(-dt * (car.off ? 3 : drifting ? surf.driftGrip : surf.grip));
-  car.heading += car.steer * dt * (drifting ? surf.driftSteer : surf.steer) * Math.min(1, Math.abs(along) / 11) / (1 + Math.abs(along) / 160);
+  car.heading += curvedSteer * dt * (drifting ? surf.driftSteer : surf.steer) * Math.min(1, Math.abs(along) / 10) / (1 + Math.abs(along) / 115);
   car.vx = along * fx - side * fz;
   car.vz = along * fz + side * fx;
   car.x += car.vx * dt;
